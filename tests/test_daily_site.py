@@ -140,6 +140,11 @@ def test_search_codes_are_removed(text, expected):
     assert horizon_go.strip_codes(text) == expected
 
 
+def test_escaped_code_is_shown_as_code():
+    text = r"PHP 会执行 \`user\_admin.php\`，\`get\_page\(\)\` 返回 \`&lt;b&gt;\`"
+    assert make_html.inline(text) == "PHP 会执行 <code>user_admin.php</code>，<code>get_page()</code> 返回 <code>&lt;b&gt;</code>"
+
+
 def test_go_headers_are_only_sent_to_opencode(monkeypatch):
     sent = {}
 

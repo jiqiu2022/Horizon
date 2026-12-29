@@ -13,8 +13,10 @@
 | 日报网页、首页和往期列表 | `local/make_html.py` |
 | 只读的网页容器 | `web/` |
 | 支持 OpenCode Go | `local/horizon_go.py` |
+| 先读原文再写摘要，转载帖链接到原始出处 | `local/fulltext.py` |
+| 更多新闻来源，新闻每天最多 20 条 | `config.example.json` |
 
-没有改动上游的程序代码，所以跟进上游的更新很容易。
+上游的程序代码没有改动。改过的上游文件只有科技新闻的写作规则（[`profiles/tech-news/`](../profiles/tech-news/)），合并上游更新时留意这里的冲突。
 
 ## 自己部署一份
 
@@ -80,9 +82,19 @@ news.example.com {
 
 `local/make_html.py` 开头的 `REPO` 是页脚里的源码链接，请改成你自己的仓库。网页默认不让搜索引擎收录，想被收录就去掉 `web/Caddyfile` 里的 `X-Robots-Tag` 和 `make_html.py` 里的 `robots` 标签。
 
+## 新闻从哪里来
+
+- **综合**：Hacker News 热门前 200 条、The Register、Ars Technica、Solidot、Telegram 频道「在花」、Linux.do 前沿快讯。
+- **安全和开源**：The Hacker News、LWN.net、Phoronix。
+- **论坛**：Linux.do 热门帖、NodeSeek。
+
+Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文再写摘要。Linux.do 的转载帖如果带有原文链接，日报会直接链接到原文，帖子放在「讨论」里。有些网站不允许程序读取，这时只能依据来源给出的简介。
+
+一次运行大约 6 分钟、80 万 token。想少用一些，可以在 `data/config.json` 里调低 `fetch_top_stories`，或减少 `rss` 来源。
+
 ## 出问题时看哪里
 
-- 每天的运行日志：`daily-site/logs/daily-日期.log`，保留 30 天。
+- 每天的运行日志：`daily-site/logs/daily-日期.log`，保留 30 天。其中 `Read the full text of X of Y linked pages` 是读到原文的数量。
 - NodeSeek 收集日志：`daily-site/logs/nodeseek.log`，没有内容就是正常。
 - 某天生成失败时，网站会停在上一期，不会显示半截内容。
 
