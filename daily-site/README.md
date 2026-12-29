@@ -91,7 +91,7 @@ news.example.com {
 
 Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文再写摘要。Linux.do 的转载帖如果带有原文链接，日报会直接链接到原文，帖子放在「讨论」里。有些网站不允许程序读取，这时只能依据来源给出的简介。
 
-一次运行大约 6 分钟、80 万 token。想少用一些，可以在 `data/config.json` 里调低 `fetch_top_stories`，或减少 `rss` 来源。
+一次运行大约 6 到 10 分钟、80 万到 125 万 token，看当天新闻多少。想少用一些，可以在 `data/config.json` 里调低 `fetch_top_stories`，或减少 `rss` 来源。
 
 ## 可信度标注是什么意思
 
