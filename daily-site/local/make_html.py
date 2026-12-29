@@ -1,8 +1,9 @@
-"""Turn a Horizon briefing (Markdown) into one self-contained HTML page.
+"""Turn a Horizon briefing (Markdown) into an HTML page. Headline sizes follow the scores.
 
 Usage: make_html.py [briefing.md] [output folder]   (default: newest briefing, data/html)
 Runs inside the Horizon container, which has the markdown and beautifulsoup4 packages.
-The page needs no network, and its headline sizes follow the scores.
+Everything is in the page itself except the pictures, which pictures.py put in images/ next to it.
+To take a picture down, delete its file and make the page of that day again.
 Without arguments it also updates the website: index.html (newest issue) and archive.html (all issues).
 """
 import base64
@@ -13,6 +14,7 @@ import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import markdown
 from bs4 import BeautifulSoup
@@ -26,16 +28,18 @@ SOURCES = {"hackernews": "Hacker News", "telegram": "Telegram", "github": "GitHu
 TEXT = {
     "en": {"count": "{n} stories picked from {total}. The bigger the headline, the higher it scored.",
            "expand": "Expand all", "collapse": "Collapse all", "refs": "References", "talk": "Discussion",
-           "score": "Score {s} out of 10", "sections": "Sections", "empty": "No stories today",
+           "credit": "Picture: ", "score": "Score {s} out of 10", "sections": "Sections", "empty": "No stories today",
            "made": "Generated {t}, Shanghai time. Summaries are written by AI; open the source before relying on one. "
-                   "Credibility labels say who is speaking and whether others back it up, not that a story is true.",
+                   "Credibility labels say who is speaking and whether others back it up, not that a story is true. "
+                   "Pictures come from the source and belong to their owners; to have one taken down, open an issue on the source code page.",
            "about": '<a href="{repo}">Source code and feedback</a>. Built on <a href="{upstream}">Thysrael/Horizon</a>.',
            "more": "More", "sep": ", ", "past": "Past issues", "latest": "Latest issue",
            "issues": "{n} issues, newest first. Each shows its three highest-scoring stories.", "stories": "{n} stories"},
     "zh": {"count": "从 {total} 条里选出 {n} 条。标题越大，评分越高。",
            "expand": "全部展开", "collapse": "全部收起", "refs": "参考链接", "talk": "讨论",
-           "score": "评分 {s}，满分 10", "sections": "栏目", "empty": "今天没有入选的内容",
-           "made": "生成于上海时间 {t}。摘要由 AI 撰写，引用前请先看原文。可信度标注说明消息是谁说的、有没有别处印证，不保证内容正确。",
+           "credit": "图片来源：", "score": "评分 {s}，满分 10", "sections": "栏目", "empty": "今天没有入选的内容",
+           "made": "生成于上海时间 {t}。摘要由 AI 撰写，引用前请先看原文。可信度标注说明消息是谁说的、有没有别处印证，不保证内容正确。"
+                   "配图取自原文，权利归原作者；需要撤下请到源码页提 issue。",
            "about": '<a href="{repo}">源码与反馈</a>，基于 <a href="{upstream}">Thysrael/Horizon</a>。',
            "more": "更多", "sep": "、", "past": "往期日报", "latest": "最新一期",
            "issues": "共 {n} 期，新的在前。每期列出评分最高的三条。", "stories": "{n} 条"},
@@ -51,6 +55,10 @@ TRUST = {"多方印证": "backed", "Confirmed by several": "backed",
          "尚未证实": "doubt", "Unconfirmed": "doubt", "说法有争议": "doubt", "Disputed": "doubt",
          "当事方发布": "", "First-hand": "", "第三方披露": "", "Outside finding": "",
          "媒体报道": "", "Press report": "", "网友自述": "", "Forum post": ""}
+# Written by pictures.py: the file name, which contains the size, and a caption.
+PICTURE_BLOCK = {"配图", "Picture"}
+PICTURE = re.compile(r"images/(\d{4}-\d\d-\d\d-[0-9a-f]{12}-(\d+)x(\d+)\.webp) (.+)", re.S)
+TALLEST = 26  # rem
 ESCAPED_CODE = re.compile(r"\\`([^`]+?)\\`")
 ALLOWED = {"p", "a", "code", "em", "strong", "ul", "ol", "li", "br", "blockquote", "pre"}
 
@@ -120,7 +128,24 @@ def parse(text: str) -> list[dict]:
     return [g for g in groups if g["stories"]]
 
 
-def story_html(story: dict, anchor: str, made: datetime, lang: str) -> str:
+def picture_html(story: dict, out: Path, lang: str) -> str:
+    """The picture of a story with a link to where it comes from, if it has one and the file is still there."""
+    body = next(("\n".join(body) for name, body in story["blocks"] if name in PICTURE_BLOCK), "")
+    m = PICTURE.fullmatch(BeautifulSoup(render(body), "html.parser").get_text().strip())
+    if not m or not (out / "images" / m[1]).is_file():
+        return ""
+    width, height, caption = int(m[2]), int(m[3]), html.escape(m[4].strip().rstrip("。."))
+    url = html.unescape(story["url"] or "")
+    site = (urlsplit(url).hostname or "").removeprefix("www.")
+    if site == "github.com":  # name the owner
+        site = "/".join([site, *urlsplit(url).path.split("/")[1:3]])
+    credit = f'<a href="{html.escape(url)}" rel="noopener noreferrer">{html.escape(site)}</a>'
+    return (f'<figure><a href="images/{m[1]}"><img src="images/{m[1]}" alt="{caption}" width="{width}" height="{height}" loading="lazy" '
+            f'decoding="async" style="width:min(100%,{width}px,{TALLEST * width / height:.1f}rem)"></a>'
+            f'<figcaption>{caption}<span>{TEXT[lang]["credit"]}{credit}</span></figcaption></figure>')
+
+
+def story_html(story: dict, anchor: str, made: datetime, lang: str, out: Path) -> str:
     t = TEXT[lang]
     score = story["score"].removesuffix(".0")
     level = min(9, max(5, int(float(story["score"])))) if story["score"] != "?" else 5
@@ -128,7 +153,8 @@ def story_html(story: dict, anchor: str, made: datetime, lang: str) -> str:
     if story["url"]:
         title = f'<a href="{html.escape(html.unescape(story["url"]))}" rel="noopener noreferrer">{re.sub(r"</?a[^>]*>", "", title)}</a>'
     trust = next((block for block in story["blocks"] if block[0] in TRUST_BLOCK), None)
-    blocks = [(inline(name), render("\n".join(body).strip())) for name, body in story["blocks"] if name not in TRUST_BLOCK]
+    blocks = [(inline(name), render("\n".join(body).strip())) for name, body in story["blocks"]
+              if name not in TRUST_BLOCK | PICTURE_BLOCK]
     lead = render("\n".join(story["lead"]).strip())
     if not lead and blocks:  # engineering posts have no lead paragraph
         lead = blocks.pop(0)[1]
@@ -163,7 +189,7 @@ def story_html(story: dict, anchor: str, made: datetime, lang: str) -> str:
         more += '<p class="tags">' + "".join(f"<span>{html.escape(tag)}</span>" for tag in story["tags"]) + "</p>"
     details = f'<details><summary>{t["sep"].join(names) or t["more"]}</summary><div class="more">{more}</div></details>' if more else ""
     return (f'<article id="{anchor}" class="s{level}"><p class="score" aria-label="{t["score"].format(s=score)}">{score}</p>'
-            f'<div><h3>{title}</h3>{lead}{meta}{details}</div></article>')
+            f'<div><h3>{title}</h3>{lead}{picture_html(story, out, lang)}{meta}{details}</div></article>')
 
 
 CSS = """
@@ -211,6 +237,11 @@ article>div>p{margin:.7rem 0 0}
 .trust{border:1px solid currentColor;border-radius:3px;padding:0 .4em;line-height:1.5;align-self:center}
 .trust.backed{background:var(--soft);border-color:var(--soft);color:var(--sky)}
 .trust.doubt{color:var(--dawn);border-style:dashed}
+figure{margin:1rem 0 .9rem}
+figure>a{display:block}
+img{display:block;height:auto;border:1px solid var(--line);border-radius:3px;background:#fff}
+@media(prefers-color-scheme:dark){img{filter:brightness(.88)}}
+figcaption{display:flex;flex-wrap:wrap;gap:0 1.1rem;margin-top:.4rem;font-size:.9rem;line-height:1.5;color:var(--soft)}
 details{margin-top:.5rem}
 summary{cursor:pointer;font-size:.9rem;color:var(--link);padding:.4rem 0}
 .more{padding:.2rem 0 .4rem 1.1rem;border-left:3px solid var(--line);font-size:1rem}
@@ -261,7 +292,7 @@ def head(title: str, lang: str, script: str = "'none'") -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src {script}">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self';style-src 'unsafe-inline';script-src {script}">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>{title}</title>
@@ -269,7 +300,7 @@ def head(title: str, lang: str, script: str = "'none'") -> str:
 </head>"""
 
 
-def build(source: Path, home: bool = False) -> tuple[str, datetime, str]:
+def build(source: Path, out: Path, home: bool = False) -> tuple[str, datetime, str]:
     text = source.read_text(encoding="utf-8")
     lang = "zh" if re.search(r"-zh\b", source.stem) else "en"
     t = TEXT[lang]
@@ -288,7 +319,7 @@ def build(source: Path, home: bool = False) -> tuple[str, datetime, str]:
         stories = []
         for si, story in enumerate(group["stories"], 1):
             anchor = f"s{gi}-{si}"
-            stories.append(story_html(story, anchor, made, lang))
+            stories.append(story_html(story, anchor, made, lang, out))
             links.append(f'<li><a href="#{anchor}">{re.sub("<[^>]+>", "", inline(story["title"]))}</a></li>')
         name = inline(group["name"])
         nav.append(f'<a href="#g{gi}">{name}</a><ol>{"".join(links)}</ol>')
@@ -365,7 +396,7 @@ def write(path: Path, page: str) -> None:
 
 
 def save(source: Path, out: Path, name: str | None = None) -> None:
-    page, made, lang = build(source, home=name is not None)
+    page, made, lang = build(source, out, home=name is not None)
     # Named by the Shanghai date, which is the reader's date for a 07:00 run.
     name = name or f"horizon-{made:%Y-%m-%d}-{lang}.html"
     write(out / name, page)

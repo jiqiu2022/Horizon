@@ -33,6 +33,18 @@ python3 collect_nodeseek.py || true  # cron keeps the rest of the day; see READM
 
 cd ..  # docker-compose.yml is in the repository root
 
+# Pictures need Pillow, which Horizon's image does not have: add it once, and again when that image or the
+# Dockerfile changes. Without it the issue has no pictures.
+image=$(docker compose config --images | head -n 1)
+made_from="$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null || true) $(cksum < "$SITE/Dockerfile")"
+if [ "$(docker image inspect -f '{{index .Config.Labels "made-from"}}' "$image-daily" 2>/dev/null)" = "$made_from" ] ||
+    timeout 300 docker build -q --provenance=false --build-arg "HORIZON=$image" --label "made-from=$made_from" \
+        -t "$image-daily" - < "$SITE/Dockerfile" >/dev/null; then
+    export COMPOSE_FILE=docker-compose.yml:daily-site/compose.yml HORIZON_IMAGE="$image-daily"
+else
+    echo "WARNING: could not add Pillow to $image; this issue will have no pictures" >&2
+fi
+
 code=0
 # shellcheck disable=SC2016  # expanded inside the container
 timeout --signal=TERM --kill-after=60s 3600s \
