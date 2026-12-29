@@ -1,0 +1,33 @@
+# Static web server for the briefings. It publishes no host port: the reverse proxy reaches it
+# as daily-site-web:8080 on the Docker network named in web/.env (PROXY_NETWORK=...).
+name: daily-site-web
+services:
+  web:
+    image: caddy:2
+    container_name: daily-site-web
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/data:uid=10001,mode=700,size=1m"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]  # the caddy binary in this image does not start without it
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "2"}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../data/html:/srv:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_interval: 1s
+      start_period: 15s
+    networks: [proxy]
+networks:
+  proxy:
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK in web/.env}
+    external: true

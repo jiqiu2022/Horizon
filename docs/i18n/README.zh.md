@@ -1,3 +1,5 @@
+> **这是 [Thysrael/Horizon](https://github.com/Thysrael/Horizon) 的一个持续维护的 fork。** 它增加了每天自动更新的中文新闻网站，并收录 Linux.do 和 NodeSeek，在线阅读：[news.runtimeforge.de](https://news.runtimeforge.de)。新增内容见 [daily-site/README.md](../../daily-site/README.md)，本页其余部分是上游的说明。
+
 <div align="center">
 
 <h1>🌅 Horizon</h1>

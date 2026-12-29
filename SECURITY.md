@@ -1,5 +1,9 @@
 # Security Policy
 
+This repository is a fork. For problems in what it adds (`daily-site/`, `profiles/cn-forum/`) or in
+the site news.runtimeforge.de, use **Security → Report a vulnerability** in this repository.
+For Horizon itself, follow the upstream policy below.
+
 ## Reporting a Vulnerability
 
 If you discover a security vulnerability in Horizon, please do **not** open a public issue.

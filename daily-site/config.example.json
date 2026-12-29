@@ -1,0 +1,172 @@
+{
+  "ai": {
+    "provider": "openai",
+    "model": "deepseek-v4.1-flash",
+    "api_key_env": "OPENCODE_API_KEY",
+    "temperature": 0.3,
+    "max_tokens": 8192,
+    "throttle_sec": 0,
+    "analysis_concurrency": 8,
+    "enrichment_concurrency": 8,
+    "languages": [
+      "zh"
+    ],
+    "base_url": "https://opencode.ai/inference/go/openai/v1"
+  },
+  "processing": {
+    "profiles_dir": "profiles",
+    "default_profile": "tech-news",
+    "profile_settings": {
+      "tech-news": {
+        "threshold": 7.0,
+        "topic_dedup": true
+      },
+      "tech-blog": {
+        "threshold": 4.0,
+        "topic_dedup": false
+      },
+      "finance-news": {
+        "threshold": 7.0,
+        "topic_dedup": true
+      },
+      "ai-creator": {
+        "threshold": 7.0,
+        "topic_dedup": true
+      },
+      "flightsim-news": {
+        "threshold": 7.0,
+        "topic_dedup": true
+      },
+      "science-news": {
+        "threshold": 7.0,
+        "topic_dedup": true
+      },
+      "cn-forum": {
+        "threshold": 5.0,
+        "topic_dedup": true
+      }
+    }
+  },
+  "collection": {
+    "time_window_hours": 24
+  },
+  "sources": {
+    "github": [
+      {
+        "type": "user_events",
+        "username": "torvalds",
+        "enabled": true,
+        "profile": "tech-news"
+      },
+      {
+        "type": "repo_releases",
+        "owner": "astral-sh",
+        "repo": "uv",
+        "enabled": true,
+        "profile": "tech-news"
+      }
+    ],
+    "hackernews": {
+      "enabled": true,
+      "fetch_top_stories": 20,
+      "min_score": 100,
+      "profile": "tech-news"
+    },
+    "rss": [
+      {
+        "name": "Simon Willison",
+        "url": "https://simonwillison.net/atom/everything/",
+        "enabled": true,
+        "category": "ai-tools",
+        "profile": "tech-news"
+      },
+      {
+        "name": "vLLM Blog",
+        "url": "https://vllm.ai/blog/rss.xml",
+        "enabled": true,
+        "category": "llm-inference",
+        "profile": "tech-blog",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "Sean Goedecke",
+        "url": "https://www.seangoedecke.com/rss.xml",
+        "enabled": true,
+        "category": "software-engineering",
+        "profile": "tech-blog",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "CNBC Finance",
+        "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664",
+        "enabled": true,
+        "category": "finance",
+        "profile": "finance-news",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "NVIDIA CUDA Technical Blog",
+        "url": "https://developer.nvidia.com/blog/tag/cuda/feed/",
+        "enabled": true,
+        "category": "cuda",
+        "profile": "tech-blog",
+        "content_extractor": "trafilatura"
+      },
+      {
+        "name": "Linux.do Top",
+        "url": "http://127.0.0.1:8765/linuxdo-top.xml",
+        "enabled": true,
+        "category": "community",
+        "profile": "cn-forum"
+      },
+      {
+        "name": "Linux.do News",
+        "url": "http://127.0.0.1:8765/linuxdo-news.xml",
+        "enabled": true,
+        "category": "news",
+        "profile": "tech-news"
+      },
+      {
+        "name": "NodeSeek",
+        "url": "http://127.0.0.1:8765/nodeseek.xml",
+        "enabled": true,
+        "category": "community",
+        "profile": "cn-forum"
+      }
+    ],
+    "telegram": {
+      "enabled": true,
+      "channels": [
+        {
+          "channel": "zaihuapd",
+          "enabled": true,
+          "fetch_limit": 20,
+          "profile": [
+            "tech-news",
+            "finance-news"
+          ]
+        }
+      ]
+    }
+  },
+  "digest": {
+    "max_items": null,
+    "profile_order": [
+      "tech-news",
+      "cn-forum",
+      "tech-blog",
+      "finance-news"
+    ],
+    "category_groups": {
+      "community": {
+        "name": "Forums",
+        "limit": 10,
+        "categories": [
+          "community"
+        ]
+      }
+    },
+    "default_group": "other",
+    "default_group_limit": null
+  }
+}

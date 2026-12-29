@@ -1,0 +1,25 @@
+# Serves the pages in data/html, read-only, on port 8080.
+# HTTPS belongs to the reverse proxy in front of this container.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	respond /healthz 200
+
+	root * /srv
+	header {
+		Cache-Control "no-cache"
+		X-Robots-Tag "noindex"
+		-Server
+	}
+	file_server {
+		hide *.tmp
+	}
+	handle_errors 404 {
+		header Content-Type "text/html; charset=utf-8"
+		respond "<!doctype html><html lang=zh-CN><meta name=viewport content='width=device-width'><title>404</title><p>没有这个页面。<a href='/'>看最新一期</a></p>" 404
+	}
+}

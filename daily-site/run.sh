@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Download the Linux.do feeds, then run Horizon once in its container.
+# local/horizon_go.py adds the headers OpenCode Go requires.
+# Usage: daily-site/run.sh [horizon options, e.g. --hours 24]
+#
+# Linux.do's Cloudflare rules reject Horizon's Python HTTP client but accept curl, so curl
+# fetches those feeds and the container reads them from 127.0.0.1:8765 (not exposed).
+set -euo pipefail
+cd "$(dirname "$0")"
+SITE=$PWD
+mkdir -p feeds logs
+
+fetch() {
+    # Remove the old copy first: a failed download must show up as a failed source, not old news.
+    rm -f "feeds/$1"
+    if curl -fsS -m 30 --retry 2 -A "Horizon/2.1.0 (+https://github.com/Thysrael/Horizon)" -o "feeds/$1.tmp" "$2"; then
+        mv "feeds/$1.tmp" "feeds/$1"
+    else
+        rm -f "feeds/$1.tmp"; echo "WARNING: could not download $2" >&2
+    fi
+}
+fetch linuxdo-top.xml "https://linux.do/top.rss?period=daily"
+sleep 2
+fetch linuxdo-news.xml "https://linux.do/c/news/34.rss"
+# One page holds 25 posts, about half a day: get three so a daily run misses nothing.
+sleep 2
+fetch linuxdo-news-2.xml "https://linux.do/c/news/34.rss?page=1"
+sleep 2
+fetch linuxdo-news-3.xml "https://linux.do/c/news/34.rss?page=2"
+python3 local/merge_feeds.py feeds/linuxdo-news.xml feeds/linuxdo-news-2.xml feeds/linuxdo-news-3.xml || true
+python3 local/drop_repeats.py feeds/linuxdo-top.xml feeds/linuxdo-news.xml || true
+python3 collect_nodeseek.py || true  # cron keeps the rest of the day; see README.md
+
+cd ..  # docker-compose.yml is in the repository root
+
+code=0
+# shellcheck disable=SC2016  # expanded inside the container
+timeout --signal=TERM --kill-after=60s 3600s \
+    docker compose run --rm -T -v "$SITE/feeds:/feeds:ro" -v "$SITE/local:/local:ro" -v "$PWD/profiles:/app/profiles:ro" -e PYTHONPATH=/app \
+    -e HORIZON_CMD="${HORIZON_CMD:-.venv/bin/python /local/horizon_go.py}" \
+    --entrypoint sh horizon -c '
+        .venv/bin/python -m http.server 8765 --bind 127.0.0.1 --directory /feeds >/dev/null 2>&1 &
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            .venv/bin/python -c "import socket; socket.create_connection((\"127.0.0.1\", 8765), 1)" 2>/dev/null && break
+            sleep 0.5
+        done
+        exec $HORIZON_CMD "$@"' sh "$@" || code=$?
+
+# Horizon saves briefings readable only by the container user; let the server user read them too.
+# After a good run, also update the website in data/html.
+docker compose run --rm -T -v "$SITE/local:/local:ro" -e RUN_CODE="$code" --entrypoint sh horizon -c '
+    chmod g+r data/summaries/*.md
+    [ "$RUN_CODE" != 0 ] || .venv/bin/python /local/make_html.py' </dev/null || echo "WARNING: could not make the HTML page" >&2
+exit "$code"

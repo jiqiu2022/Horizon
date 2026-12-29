@@ -1,0 +1,109 @@
+# 每日新闻网站
+
+在 [Horizon](https://github.com/Thysrael/Horizon) 的基础上，每天自动生成一份中文日报，并发布成网站。
+
+在线阅读：https://news.runtimeforge.de ，每天早上 7 点（上海时间）开始更新。
+
+## 比上游多了什么
+
+| 内容 | 位置 |
+|---|---|
+| 收录 Linux.do 和 NodeSeek | `run.sh`、`collect_nodeseek.py` |
+| 论坛帖子的评分和写作规则 | [`profiles/cn-forum/`](../profiles/cn-forum/) |
+| 日报网页、首页和往期列表 | `local/make_html.py` |
+| 只读的网页容器 | `web/` |
+| 支持 OpenCode Go | `local/horizon_go.py` |
+
+没有改动上游的程序代码，所以跟进上游的更新很容易。
+
+## 自己部署一份
+
+需要一台装了 Docker 和 Python 3 的 Linux 服务器，以及一个大模型的 API Key。以下命令都在仓库根目录执行。
+
+**1. 写配置**
+
+```bash
+cp daily-site/config.example.json data/config.json
+```
+
+```bash
+cp .env.example .env
+```
+
+示例配置用的是 OpenCode Go，在 `.env` 里加一行 `OPENCODE_API_KEY=你的密钥`。换成别家模型时，改 `data/config.json` 的 `ai` 一节，写法见[配置说明](../docs/configuration.md)。不用的密钥行请删掉或留空。
+
+容器以 uid 10001 运行，要能读 `.env`、能写 `data/`：
+
+```bash
+sudo chown 10001 .env data && chmod 640 .env
+```
+
+**2. 试跑一次**
+
+```bash
+docker compose build && daily-site/run.sh --hours 24
+```
+
+成功后，网页在 `data/html/`：`index.html` 是最新一期，`archive.html` 是往期列表。
+
+**3. 每天自动运行**
+
+把下面两行加进 `crontab -e`，路径换成你自己的。服务器时区是 UTC 时，23:00 就是上海时间 7:00。
+
+```
+*/5 * * * * /usr/bin/python3 /path/to/Horizon/daily-site/collect_nodeseek.py >> /path/to/Horizon/daily-site/logs/nodeseek.log 2>&1
+0 23 * * * /path/to/Horizon/daily-site/daily.sh
+```
+
+NodeSeek 的 RSS 只保留最新 20 帖，所以每 5 分钟收集一次，否则一天的帖子大多会漏掉。
+
+**4. 发布成网站**
+
+`web/` 里的容器只提供网页，HTTPS 由你自己的反向代理负责。先告诉它反向代理所在的 Docker 网络：
+
+```bash
+echo 'PROXY_NETWORK=你的网络名' > daily-site/web/.env
+```
+
+```bash
+docker compose -f daily-site/web/compose.yml up -d
+```
+
+再让反向代理转发到 `daily-site-web:8080`。用 Caddy 的话：
+
+```
+news.example.com {
+	encode zstd gzip
+	reverse_proxy daily-site-web:8080
+}
+```
+
+`local/make_html.py` 开头的 `REPO` 是页脚里的源码链接，请改成你自己的仓库。网页默认不让搜索引擎收录，想被收录就去掉 `web/Caddyfile` 里的 `X-Robots-Tag` 和 `make_html.py` 里的 `robots` 标签。
+
+## 出问题时看哪里
+
+- 每天的运行日志：`daily-site/logs/daily-日期.log`，保留 30 天。
+- NodeSeek 收集日志：`daily-site/logs/nodeseek.log`，没有内容就是正常。
+- 某天生成失败时，网站会停在上一期，不会显示半截内容。
+
+## 维护
+
+`main` 分支就是线上运行的版本。改动先跑测试：
+
+```bash
+uv run --locked --extra dev pytest
+```
+
+跟进上游更新：
+
+```bash
+git fetch upstream && git merge upstream/main
+```
+
+第一次需要先执行 `git remote add upstream https://github.com/Thysrael/Horizon.git`。合并后跑测试，再在服务器上试跑一次，然后推送。Horizon 本身的问题请提给上游，好处是所有人都能用上。
+
+## 内容说明
+
+摘要由 AI 撰写，可能有错，每条都附有原文链接。原文版权归作者和来源网站所有。如果你是作者，希望更正或撤下某条内容，请提 [issue](https://github.com/jiqiu2022/Horizon/issues)。
+
+代码沿用上游的 [MIT 许可证](../LICENSE)，感谢 Thysrael 和 Horizon 的所有贡献者。

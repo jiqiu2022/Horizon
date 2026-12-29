@@ -1,3 +1,5 @@
+> **This is a maintained fork of [Thysrael/Horizon](https://github.com/Thysrael/Horizon).** It adds a daily Chinese news website with Linux.do and NodeSeek coverage, live at [news.runtimeforge.de](https://news.runtimeforge.de). Everything it adds is described in [daily-site/README.md](daily-site/README.md) (Chinese); the rest of this page is the upstream README.
+
 <div align="center">
 <h1>🌅 Horizon</h1>
 

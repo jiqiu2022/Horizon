@@ -1,0 +1,6 @@
+# Made while running
+feeds/
+state/
+logs/
+__pycache__/
+web/.env
