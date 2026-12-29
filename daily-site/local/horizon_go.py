@@ -1,4 +1,4 @@
-"""Start Horizon with full article text (fulltext.py), credibility labels (trust.py), and the headers OpenCode Go requires.
+"""Start Horizon with the headers OpenCode Go requires and with fulltext.py, trust.py, and pictures.py.
 
 Go rejects requests without x-opencode-session and asks clients to send their own user agent:
 https://opencode.ai/docs/console/go/ and https://opencode.ai/docs/console/gateways/
@@ -66,11 +66,13 @@ def install_cleanup() -> None:
 
 
 if __name__ == "__main__":
-    import fulltext  # both next to this file
+    import fulltext  # next to this file, like the others
+    import pictures
     import trust
     install()
     install_cleanup()
     fulltext.install()
     trust.install()
+    pictures.install()
     from src.main import main
     main()

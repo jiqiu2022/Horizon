@@ -381,6 +381,7 @@ def install() -> None:
         if item.processing.classification.profile != FORUM:
             try:
                 verdict, pages = await judge(self, item, state["results"])
+                item.metadata["publisher"] = verdict.publisher  # pictures.py asks who owns the page
             except Exception as exc:
                 ai_enricher.logger.warning("No credibility label for %s: %s", item.id, exc)
         for language, story in item.processing.artifacts.items():

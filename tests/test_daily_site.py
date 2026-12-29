@@ -3,6 +3,7 @@
 import asyncio
 import importlib.util
 import inspect
+import io
 import json
 import os
 import subprocess
@@ -40,6 +41,7 @@ collector = load("collect_nodeseek.py")
 sys.path.insert(0, str(SITE / "local"))  # trust.py imports the file next to it
 fulltext = load("local/fulltext.py")
 trust = load("local/trust.py")
+pictures = load("local/pictures.py")
 
 BRIEFING = """# Horizon 每日速递
 
@@ -93,7 +95,7 @@ def briefing(folder: Path, name: str, when: datetime, text: str = BRIEFING) -> P
 
 def test_page_keeps_stories_and_drops_unsafe_markup(tmp_path):
     source = briefing(tmp_path, "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 5, tzinfo=timezone.utc))
-    page, made, lang = make_html.build(source)
+    page, made, lang = make_html.build(source, tmp_path)
     soup = BeautifulSoup(page, "html.parser")
 
     assert lang == "zh" and f"{made:%Y-%m-%d}" == "2026-12-29"  # the reader's date, not UTC
@@ -110,7 +112,7 @@ def test_page_fails_loudly_when_the_briefing_format_changes(tmp_path):
     when = datetime(2026, 12, 28, tzinfo=timezone.utc)
     source = briefing(tmp_path, "horizon-2026-12-28-zh.md", when, BRIEFING.replace("⭐️", "*"))
     with pytest.raises(SystemExit, match="expected 2"):
-        make_html.build(source)
+        make_html.build(source, tmp_path)
 
 
 def test_site_has_newest_issue_and_archive(tmp_path, monkeypatch):
@@ -512,7 +514,7 @@ def test_page_shows_the_label_next_to_the_source(tmp_path):
     text = BRIEFING.replace("**标签**", "**「可信度」** 多方印证。Lava、Red Hat 各自给出了依据。\n\n**标签**")
     text += "\n**「可信度」** 某个没见过的标签。说明。\n"
     source = briefing(tmp_path, "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 5, tzinfo=timezone.utc), text)
-    first, second = BeautifulSoup(make_html.build(source)[0], "html.parser").find_all("article")
+    first, second = BeautifulSoup(make_html.build(source, tmp_path)[0], "html.parser").find_all("article")
     assert first.find(class_="meta").find(class_="trust").get_text() == "多方印证"
     assert first.find(class_="more").h4.get_text() == "可信度" and "各自给出了依据" in first.find(class_="more").get_text()
     assert "多方印证" not in first.find(class_="more").get_text()
@@ -523,3 +525,212 @@ def test_every_label_has_a_style():
     labels = {t[kind][0] for t in trust.TEXT.values() for kind in ("party", "confirmed", "outsider", "press", "forum", "unconfirmed", "disputed")}
     assert labels == set(make_html.TRUST)
     assert {t["title"] for t in trust.TEXT.values()} == make_html.TRUST_BLOCK
+
+
+ARTICLE = """<header><img src="/hero.png"></header><article><p>short</p></article>
+<article><p>The story itself, which is longer.</p>
+<img src="/plain.png" alt="A plot"><img src="data:image/gif;base64,R0" data-src="late.jpg" width="100%">
+<img src="small.png" srcset="small.png 1x, big.png 2x, https://cdn.example.com/huge,w=9999.png 9999w">
+<figure><img src="https://cdn.example.com/a.webp"><figcaption>Figure 1. <b>Speed</b></figcaption></figure>
+<img src="/plain.png"><img src="chart.svg"><img src="team-logo.png"><img src="me.jpg" class="author-photo">
+<img src="tiny.png" width="48" height="48"><img src="javascript:alert(1)"><img src="http://[bad"><img>
+<aside><img src="other-story.png"></aside></article>"""
+
+
+def test_pictures_are_taken_from_the_article_only():
+    found = pictures.candidates(ARTICLE, "https://example.com/blog/post")
+    assert [one["url"] for one in found] == ["https://cdn.example.com/a.webp", "https://example.com/plain.png",
+                                             "https://example.com/blog/late.jpg", "https://example.com/blog/big.png"]
+    assert found[0]["note"] == "Figure 1. Speed; a.webp" and found[1]["note"] == "A plot; plain.png"
+    assert len(pictures.candidates("<main>" + "".join(f'<img src="{n}.png">' for n in range(20)) + "</main>", "https://a.example.com")) == pictures.MOST
+
+
+@pytest.mark.parametrize("srcset, expected", [
+    ("a.png 1x, b.png 2x", "b.png"), ("a,b.png 640w, c.png 1280w, d.png 3840w", "c.png"), ("d.png 3840w", "d.png"),
+    ("a.png, b.png 1.5x", "b.png"), ("", ""), ("data:image/png;base64,AA 1x", ""),
+])
+def test_sharp_but_not_huge_versions_are_used(srcset, expected):
+    assert pictures.largest(srcset) == expected
+
+
+def picture(size=(1600, 900), mode="RGB", color=(200, 30, 30), kind="PNG", **options) -> bytes:
+    Image = pytest.importorskip("PIL.Image", reason="Pillow is only in the image made by daily-site/Dockerfile")
+    from PIL import ImageDraw
+    image = Image.new(mode, size, color)
+    ImageDraw.Draw(image).rectangle((0, 0, size[0] // 3, size[1] // 2), fill=(20, 90, 200) if mode == "RGB" else (20, 90, 200, 255))
+    file = io.BytesIO()
+    image.save(file, kind, **options)
+    return file.getvalue()
+
+
+def test_pictures_are_shrunk_flattened_and_stripped():
+    Image = pytest.importorskip("PIL.Image")
+    exif = Image.Exif()
+    exif[0x010F] = "Camera maker"
+    from_camera = picture(kind="JPEG", exif=exif)
+    assert b"Camera maker" in from_camera
+    big, preview, size = pictures.shrink(from_camera)
+    with Image.open(io.BytesIO(big)) as saved:
+        assert saved.format == "WEBP" and saved.size == size == (1280, 720) and not saved.getexif()
+    assert b"Camera maker" not in big + preview
+    with Image.open(io.BytesIO(preview)) as shown:
+        assert shown.format == "JPEG" and shown.size == (768, 432)
+    clear = pictures.shrink(picture((700, 500), "RGBA", (0, 0, 0, 0)))
+    with Image.open(io.BytesIO(clear[0])) as saved:
+        assert saved.mode == "RGB" and min(saved.getpixel((650, 450))) > 250  # white, not black
+
+
+@pytest.mark.parametrize("size", [(200, 200), (1200, 100), (1600, 300), (300, 900)])
+def test_icons_and_strips_are_no_pictures(size):
+    assert pictures.shrink(picture(size)) is None
+
+
+def test_blank_and_broken_files_are_no_pictures():
+    from_pillow = pytest.importorskip("PIL.Image")
+    file = io.BytesIO()
+    from_pillow.new("RGB", (800, 600), "white").save(file, "PNG")
+    assert pictures.shrink(file.getvalue()) is None
+    with pytest.raises(OSError):
+        pictures.shrink(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+    with pytest.raises(OSError):
+        pictures.shrink(picture()[:3000])
+
+
+def pick(number: int, kind: str = "chart", caption: str = "速度对比图。") -> dict:
+    return {"pick": number, "kind": kind, "captions": {"zh": caption}}
+
+
+@pytest.mark.parametrize("answer, publisher, expected", [
+    (pick(1), "press", True), (pick(1, "screenshot"), None, True), (pick(1, "photo"), "party", True), (pick(2, "photo"), "forum", True),
+    (pick(1, "photo"), "press", False), (pick(1, "photo"), None, False), (pick(0, "none"), "party", False), (pick(3), "party", False),
+    (pick(-1), "party", False), (pick(1, "none"), "party", False),
+])
+def test_news_photos_and_answers_out_of_range_are_not_used(answer, publisher, expected):
+    assert pictures.accepted(pictures.Choice.model_validate(answer), 2, publisher) is expected
+
+
+def test_captions_do_not_bring_in_new_numbers():
+    caption = lambda text: pictures.caption(pictures.Choice.model_validate(pick(1, caption=text)), "zh", "Eight B300 cards")
+    assert caption("八块 B300 的分工") == "八块 B300 的分工"
+    assert caption("快了 45% 的结果") == caption("") == caption("长" * 201) == "图表"
+
+
+@pytest.fixture
+def illustrated(monkeypatch, tmp_path):
+    """Horizon's enricher with pictures.py installed. pages: address -> its pictures, or an error."""
+    enricher = pictures.ai_enricher.ContentEnricher
+
+    async def enriched(self, items):
+        return "result"
+
+    monkeypatch.setattr(enricher, "enrich_batch", enriched)
+    monkeypatch.setattr(pictures, "Image", object())
+    monkeypatch.setattr(pictures, "FOLDER", tmp_path / "images")
+    pictures.install()
+
+    def run(items, pages, *answers):
+        asked, said = [], []
+
+        async def fetch(item, posts, client):
+            found = pages[str(item.url)]
+            if isinstance(found, Exception):
+                raise found
+            if isinstance(found, float):
+                await asyncio.sleep(found)
+            return [{"url": f"https://cdn.example.com/{name}", "note": name, "file": name.encode(), "preview": b"p", "size": (800, 600)} for name in found]
+
+        async def complete(*, system, user, temperature):
+            asked.append(user)
+            return json.dumps(answers[len(asked) - 1])
+
+        monkeypatch.setattr(pictures, "fetch", fetch)
+        for item in items:
+            item.processing = ProcessingResult(
+                classification=ClassificationResult(profile=item.profile or "tech-news", method="source_override"),
+                artifacts={"zh": ContentArtifact(language="zh", title="标题", blocks=[ContentBlock(id="summary", title="摘要", content="内容")])})
+        horizon = enricher(SimpleNamespace(complete=complete), ProfileRegistry.load(ROOT / "profiles", "tech-news"), ["zh"],
+                           console=SimpleNamespace(print=said.append))
+        assert asyncio.run(horizon.enrich_batch(items)) == "result"
+        return [[block.content for block in item.processing.artifacts["zh"].blocks[1:]] for item in items], asked, said
+
+    return run
+
+
+def test_the_chosen_picture_is_saved_and_named_in_the_story(illustrated, tmp_path):
+    items = [news("https://a.example.com/1"), news("https://b.example.com/2"), news("https://c.example.com/3")]
+    blocks, asked, said = illustrated(items, {"https://a.example.com/1": ["one.png", "two.png"], "https://b.example.com/2": [],
+                                              "https://c.example.com/3": ["three.png"]}, pick(2), pick(0, "none"))
+    saved, = (tmp_path / "images").iterdir()
+    assert saved.read_bytes() == b"two.png" and saved.stat().st_mode & 0o777 == 0o644
+    assert blocks == [[f"images/{saved.name} 速度对比图。"], [], []]
+    assert [part["type"] for part in asked[0]] == ["text", "text", "image_url", "text", "image_url"]
+    assert said[0].startswith("Pictures: 1 stories got one, 2 had any")
+
+
+def test_a_failed_picture_never_loses_the_story(illustrated, monkeypatch):
+    monkeypatch.setattr(pictures, "TOTAL_SECONDS", 1)
+    monkeypatch.setattr(pictures.add_pictures, "__defaults__", (0.6,))
+    urls = [f"https://{name}.example.com/1" for name in "abcd"]
+    blocks, asked, _ = illustrated([news(url) for url in urls], dict(zip(urls, [OSError("down"), 60.0, ["x.png"], ["y.png"]])),
+                                   {"pick": "what"}, pick(1))
+    assert len(asked) == 2 and sorted(map(len, blocks)) == [0, 0, 0, 1]
+
+
+def test_a_picture_on_two_pages_belongs_to_the_site(illustrated):
+    urls = ["https://a.example.com/1", "https://a.example.com/2"]
+    blocks, asked, _ = illustrated([news(url) for url in urls], {urls[0]: ["promo.png"], urls[1]: ["promo.png", "own.png"]}, pick(1))
+    assert blocks[0] == [] and len(blocks[1]) == 1 and len(asked) == 1 and "own.png" in str(asked[0])
+
+
+def test_without_pillow_the_briefing_has_no_pictures(illustrated, monkeypatch):
+    monkeypatch.setattr(pictures, "Image", None)
+    blocks, asked, said = illustrated([news("https://a.example.com/1")], {})
+    assert blocks == [[]] and not asked and "Pillow is not installed" in said[0]
+
+
+def test_forum_pictures_come_from_the_downloaded_posts(tmp_path, monkeypatch):
+    (tmp_path / "a.xml").write_text("<rss><channel><item><link>https://linux.do/t/topic/1</link><description>"
+                                    "&lt;img src='https://cdn.example.com/shot.png'&gt;</description></item></channel></rss>", encoding="utf-8")
+    (tmp_path / "b.xml").write_text("<rss><broken", encoding="utf-8")
+    posts = pictures.forum_posts(tmp_path)
+    assert list(posts) == ["https://linux.do/t/topic/1"]
+    asked = []
+
+    async def answer(client, method, url, **kwargs):
+        asked.append((url, kwargs["headers"]["Referer"]))
+        return SimpleNamespace(status_code=200, content=b"file")
+
+    monkeypatch.setattr(pictures, "safe_request", answer)
+    monkeypatch.setattr(pictures, "shrink", lambda data: (b"big", b"small", (400, 300)))
+    found = asyncio.run(pictures.fetch(news("https://linux.do/t/topic/1"), posts, None))
+    assert found[0]["file"] == b"big" and asked == [("https://cdn.example.com/shot.png", "https://linux.do/t/topic/1")]
+    assert asyncio.run(pictures.fetch(news("https://linux.do/t/topic/2"), posts, None)) == []  # never asks linux.do itself
+
+
+def test_page_shows_the_picture_and_its_source(tmp_path):
+    name = "2026-12-29-0123456789ab-1280x640.webp"
+    text = BRIEFING.replace("**标签**", f"**「配图」** images/{name} 速度\\_对比 \\<b\\> \"图\"。\n\n**标签**")
+    source = briefing(tmp_path, "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 5, tzinfo=timezone.utc), text)
+    page = make_html.build(source, tmp_path)[0]
+    assert "<figure>" not in page and "配图」" not in page and name not in page  # the file is gone: taken down
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / name).write_bytes(b"x")
+    page = make_html.build(source, tmp_path)[0]
+    assert "img-src 'self'" in page
+    first, second = BeautifulSoup(page, "html.parser").find_all("article")
+    image, credit = first.figure.img, first.figure.figcaption.a
+    assert image["src"] == first.figure.a["href"] == f"images/{name}" and (image["width"], image["height"]) == ("1280", "640")
+    assert image["alt"].startswith("速度_对比") and image["alt"].endswith('"图"')
+    assert credit["href"] == "https://example.com/a?x=1&y=2" and credit.get_text() == "example.com"
+    assert "配图" not in first.find(class_="more").get_text() and second.figure is None
+
+
+@pytest.mark.parametrize("name", ["../../config.json", "x.webp", "2026-12-29-0123456789ab-1x1.webp/../../x.webp", "https://evil.example.com/a.webp"])
+def test_only_our_own_pictures_are_shown(tmp_path, name):
+    text = BRIEFING.replace("**标签**", f"**「配图」** images/{name} 说明\n\n**标签**")
+    source = briefing(tmp_path, "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 5, tzinfo=timezone.utc), text)
+    assert "<img" not in make_html.build(source, tmp_path)[0]
+
+
+def test_picture_titles_match_the_page():
+    assert set(pictures.TITLE.values()) == make_html.PICTURE_BLOCK

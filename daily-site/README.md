@@ -16,6 +16,7 @@
 | 先读原文再写摘要，转载帖链接到原始出处 | `local/fulltext.py` |
 | 更多新闻来源，新闻每天最多 20 条 | `config.example.json` |
 | 可信度标注，数字自动和原文核对 | `local/trust.py` |
+| 从原文里选图表、截图或实物图，每条最多一张 | `local/pictures.py`、`Dockerfile`、`compose.yml` |
 
 上游的程序代码没有改动。改过的上游文件只有科技新闻的写作规则（[`profiles/tech-news/`](../profiles/tech-news/)），合并上游更新时留意这里的冲突。
 
@@ -47,7 +48,9 @@ sudo chown 10001 .env data && chmod 640 .env
 docker compose build && daily-site/run.sh --hours 24
 ```
 
-成功后，网页在 `data/html/`：`index.html` 是最新一期，`archive.html` 是往期列表。
+成功后，网页在 `data/html/`：`index.html` 是最新一期，`archive.html` 是往期列表，`images/` 是配图。
+
+`run.sh` 第一次运行时会在 Horizon 的镜像上加装处理图片用的 Pillow，以后镜像更新了才重装。装不上也照常出日报，只是没有配图。
 
 **3. 每天自动运行**
 
@@ -111,18 +114,38 @@ Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文
 
 文中的数字由程序和原文核对。对不上时让 AI 改一次，还对不上就在「可信度」里写明是哪个数字。测试中，三位以上的数字改错一位，约九成能发现；个位数容易碰巧在原文别处出现，漏掉的较多。
 
+## 配图怎么选
+
+大多数新闻没有配图。只有原文里的图能补充文字说不清的内容时才放，每条最多一张：
+
+- **会用**：数据图表和原理图、软件或网页截图、设备和现场的实物照片。
+- **不用**：商标、封面、宣传图、插画、AI 生成的图、广告、人物照片，以及带二维码、邀请码或个人信息的图。
+- **新闻网站的照片不用**，因为版权多半属于图片社，只取它们的图表和截图。判断不了原文是谁写的时候，也按新闻网站处理。
+
+程序先按尺寸和文件名去掉图标、头像之类，再由 AI 看图挑选并写一句图说。图说里如果出现原文没有的数字，就只写「图表」或「截图」。
+
+图片缩小后存在自己的服务器上，读者的浏览器不会访问来源网站，拍摄地点等隐藏信息也会去掉。每张图都写明来源并链接到原文。
+
+要撤下某张图，删掉 `data/html/images/` 里的文件，再重新生成那天的网页，图和图说会一起消失。日期换成那一期的：
+
+```bash
+docker compose run --rm -T -v "$PWD/daily-site/local:/local:ro" --entrypoint .venv/bin/python horizon /local/make_html.py data/summaries/horizon-2026-12-29-zh.md
+```
+
+如果撤的是最新一期的图，去掉最后的文件名再运行一次，首页也会更新。
+
 ## 出问题时看哪里
 
-- 每天的运行日志：`daily-site/logs/daily-日期.log`，保留 30 天。其中 `Read the full text of X of Y linked pages` 是读到原文的数量，`Credibility` 是各种标注的条数。
+- 每天的运行日志：`daily-site/logs/daily-日期.log`，保留 30 天。其中 `Read the full text of X of Y linked pages` 是读到原文的数量，`Credibility` 是各种标注的条数，`Pictures` 是有配图的条数。
 - NodeSeek 收集日志：`daily-site/logs/nodeseek.log`，没有内容就是正常。
 - 某天生成失败时，网站会停在上一期，不会显示半截内容。
 
 ## 维护
 
-`main` 分支就是线上运行的版本。改动先跑测试：
+`main` 分支就是线上运行的版本。改动先跑测试（没有 Pillow 时会跳过处理图片的几项）：
 
 ```bash
-uv run --locked --extra dev pytest
+uv run --locked --extra dev --with pillow==13.0.0 pytest
 ```
 
 跟进上游更新：
@@ -135,6 +158,6 @@ git fetch upstream && git merge upstream/main
 
 ## 内容说明
 
-摘要由 AI 撰写，可能有错，每条都附有原文链接。原文版权归作者和来源网站所有。如果你是作者，希望更正或撤下某条内容，请提 [issue](https://github.com/jiqiu2022/Horizon/issues)。
+摘要由 AI 撰写，可能有错，每条都附有原文链接。原文和配图的版权归作者和来源网站所有。如果你是作者，希望更正或撤下某条内容或图片，请提 [issue](https://github.com/jiqiu2022/Horizon/issues)。
 
 代码沿用上游的 [MIT 许可证](../LICENSE)，感谢 Thysrael 和 Horizon 的所有贡献者。

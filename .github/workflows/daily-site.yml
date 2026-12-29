@@ -1,0 +1,43 @@
+# Tests for daily-site/ with Pillow, which Horizon itself does not need: ci.yml skips the tests that use it.
+name: Daily site
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          python-version: "3.11"  # as in the Dockerfile
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: daily-site
+
+      - name: Run tests with the Pillow version from the Dockerfile
+        run: |
+          pillow=$(grep -o 'pillow==[0-9.]*' daily-site/Dockerfile)
+          uv run --locked --extra dev --with "$pillow" pytest -rs tests/test_daily_site.py
+
+      - name: Build the image run.sh uses
+        run: |
+          docker compose build
+          docker build --build-arg "HORIZON=$(docker compose config --images | head -n 1)" -t daily - < daily-site/Dockerfile
+          docker run --rm -v "$PWD/daily-site/local:/local:ro" -e PYTHONPATH=/app --entrypoint .venv/bin/python daily \
+            -c "import sys; sys.path.insert(0, '/local'); import pictures; assert pictures.Image"
+
+      - name: Check the shell scripts
+        run: shellcheck daily-site/*.sh

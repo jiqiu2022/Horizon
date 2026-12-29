@@ -1,0 +1,4 @@
+# run.sh adds this file to ../docker-compose.yml to use Horizon's image with Pillow, see Dockerfile.
+services:
+  horizon:
+    image: ${HORIZON_IMAGE:?set by run.sh}
