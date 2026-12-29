@@ -31,6 +31,7 @@ ENOUGH = 1500  # characters; items with this much text are not fetched again
 MIN_PAGE = 300  # anything shorter is a cookie notice or an error page
 REFERENCE_CHARS = 3000  # per search result
 AT_ONCE, PAGE_SECONDS, TOTAL_SECONDS = 10, 25, 150
+RETRY_AFTER = 5  # seconds; sites that are asked for several pages at once may refuse one
 # Forums the feeds already cover, and sites that show programs nothing useful.
 SKIP = ("linux.do", "nodeseek.com", "news.ycombinator.com", "techmeme.com", "t.me", "x.com", "twitter.com",
         "youtube.com", "youtu.be", "reddit.com")
@@ -102,13 +103,24 @@ async def read_page(url: str, client: httpx.AsyncClient) -> str | None:
 
 async def add_full_text(items: list[ContentItem], total_seconds: float = TOTAL_SECONDS) -> tuple[int, int]:
     """Returns how many pages were read, and how many were tried."""
-    todo = [i for i in items if i.profile != "cn-forum" and len(i.content or "") < ENOUGH and not on_site(str(i.url), SKIP)]
+    short = [i for i in items if i.profile != "cn-forum" and len(i.content or "") < ENOUGH]
+    for item in short:  # until its page is read; the feeds of these forums contain whole posts
+        if not on_site(str(item.url), ("linux.do", "nodeseek.com")):
+            item.metadata["teaser_only"] = True
+    todo = [i for i in short if not on_site(str(i.url), SKIP)]
     limit = asyncio.Semaphore(AT_ONCE)
 
     async def fill(item: ContentItem) -> bool:
         async with limit:
             text = await read_page(str(item.url), client)
-        if not text or len(text) <= len(item.content or ""):
+        if not text:
+            await asyncio.sleep(RETRY_AFTER)
+            async with limit:
+                text = await read_page(str(item.url), client)
+        if not text:
+            return False
+        item.metadata.pop("teaser_only", None)
+        if len(text) <= len(item.content or ""):
             return False
         item.content = f"{item.content}\n\n[Full text of the linked page]\n{text}" if item.content else text
         return True
@@ -153,7 +165,7 @@ def install() -> None:
     search = tools.WebSearchTool.execute
 
     async def search_and_read(self, arguments):
-        results = await search(self, arguments)
+        results = [result for result in await search(self, arguments) if "bing.com/aclick" not in result["url"]]  # ads
         async with httpx.AsyncClient(timeout=PAGE_SECONDS) as client:
             pages = await asyncio.gather(*(read_page(result["url"], client) for result in results))
         for result, page in zip(results, pages):
