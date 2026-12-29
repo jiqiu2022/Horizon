@@ -734,3 +734,10 @@ def test_only_our_own_pictures_are_shown(tmp_path, name):
 
 def test_picture_titles_match_the_page():
     assert set(pictures.TITLE.values()) == make_html.PICTURE_BLOCK
+
+
+def test_cloudflare_leaves_package_versions_alone(tmp_path):
+    source = briefing(tmp_path, "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 5, tzinfo=timezone.utc),
+                      BRIEFING.replace("另一段摘要", "运行 npm install three@0.162.0"))
+    before, _, after = make_html.build(source, tmp_path)[0].partition("three@0.162.0")
+    assert before.rfind("<!--email_off-->") > before.rfind("<!--/email_off-->") and "<!--/email_off-->" in after

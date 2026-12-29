@@ -59,6 +59,8 @@ TRUST = {"多方印证": "backed", "Confirmed by several": "backed",
 PICTURE_BLOCK = {"配图", "Picture"}
 PICTURE = re.compile(r"images/(\d{4}-\d\d-\d\d-[0-9a-f]{12}-(\d+)x(\d+)\.webp) (.+)", re.S)
 TALLEST = 26  # rem
+# Cloudflare takes package versions such as three@0.162.0 for email addresses and hides them, unless told not to.
+NO_EMAIL = ("<!--email_off-->", "<!--/email_off-->")
 ESCAPED_CODE = re.compile(r"\\`([^`]+?)\\`")
 ALLOWED = {"p", "a", "code", "em", "strong", "ul", "ol", "li", "br", "blockquote", "pre"}
 
@@ -334,7 +336,7 @@ def build(source: Path, out: Path, home: bool = False) -> tuple[str, datetime, s
 <div class="page">
 <header><div><h1>{day}</h1><p>{t["count"].format(n=count, total=total)}</p></div><div class="actions">{links}<button type="button" data-expand="{t["expand"]}" data-collapse="{t["collapse"]}">{t["expand"]}</button></div></header>
 <nav aria-label="{t["sections"]}">{"".join(nav)}</nav>
-<main>{"".join(body)}</main>
+<main>{NO_EMAIL[0]}{"".join(body)}{NO_EMAIL[1]}</main>
 <footer><p>{t["made"].format(t=f"{made:%H:%M}")}</p><p>{t["about"].format(repo=REPO, upstream=UPSTREAM)}</p></footer>
 </div>
 <script>{JS}</script>
