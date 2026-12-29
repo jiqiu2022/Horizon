@@ -14,4 +14,4 @@ Evaluate the importance of timely technology news for readers interested in soft
 
 Consider technical depth, novelty, likely impact, source quality, relevance to software engineering and AI systems, and concrete supporting details. Treat substantive community debate as additional evidence of value, but do not equate popularity with technical importance. Do not reward exaggerated headlines.
 
-Use three to five specific topic tags.
+Give the score one decimal place, such as 7.4, so that stories of similar value can be ranked. Use three to five specific topic tags.
