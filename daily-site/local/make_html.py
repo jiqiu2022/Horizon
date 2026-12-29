@@ -27,14 +27,15 @@ TEXT = {
     "en": {"count": "{n} stories picked from {total}. The bigger the headline, the higher it scored.",
            "expand": "Expand all", "collapse": "Collapse all", "refs": "References", "talk": "Discussion",
            "score": "Score {s} out of 10", "sections": "Sections", "empty": "No stories today",
-           "made": "Generated {t}, Shanghai time. Summaries are written by AI; open the source before relying on one.",
+           "made": "Generated {t}, Shanghai time. Summaries are written by AI; open the source before relying on one. "
+                   "Credibility labels say who is speaking and whether others back it up, not that a story is true.",
            "about": '<a href="{repo}">Source code and feedback</a>. Built on <a href="{upstream}">Thysrael/Horizon</a>.',
            "more": "More", "sep": ", ", "past": "Past issues", "latest": "Latest issue",
            "issues": "{n} issues, newest first. Each shows its three highest-scoring stories.", "stories": "{n} stories"},
     "zh": {"count": "从 {total} 条里选出 {n} 条。标题越大，评分越高。",
            "expand": "全部展开", "collapse": "全部收起", "refs": "参考链接", "talk": "讨论",
            "score": "评分 {s}，满分 10", "sections": "栏目", "empty": "今天没有入选的内容",
-           "made": "生成于上海时间 {t}。摘要由 AI 撰写，引用前请先看原文。",
+           "made": "生成于上海时间 {t}。摘要由 AI 撰写，引用前请先看原文。可信度标注说明消息是谁说的、有没有别处印证，不保证内容正确。",
            "about": '<a href="{repo}">源码与反馈</a>，基于 <a href="{upstream}">Thysrael/Horizon</a>。',
            "more": "更多", "sep": "、", "past": "往期日报", "latest": "最新一期",
            "issues": "共 {n} 期，新的在前。每期列出评分最高的三条。", "stories": "{n} 条"},
@@ -44,6 +45,12 @@ GROUP = re.compile(r"^## (?!\[)(.+?)\s*$")
 META = re.compile(r"^(\S+) · (.*?) ?·? ?((?:[A-Z][a-z]{2} \d+, |\d+月\d+日 )\d\d:\d\d)(?: · \[[^\]]+\]\((https?://\S+)\))?\s*$")
 BLOCK = re.compile(r"^\*\*「(.+?)」\*\*\s*(.*)$")
 TAGS = re.compile(r"^\*\*[^*「]+\*\*[:：] *(?=.*`#)(.*)$")
+# Labels written by trust.py. Two kinds stand out: backed up by others, and doubtful.
+TRUST_BLOCK = {"可信度", "Credibility"}
+TRUST = {"多方印证": "backed", "Confirmed by several": "backed",
+         "尚未证实": "doubt", "Unconfirmed": "doubt", "说法有争议": "doubt", "Disputed": "doubt",
+         "当事方发布": "", "First-hand": "", "第三方披露": "", "Outside finding": "",
+         "媒体报道": "", "Press report": "", "网友自述": "", "Forum post": ""}
 ESCAPED_CODE = re.compile(r"\\`([^`]+?)\\`")
 ALLOWED = {"p", "a", "code", "em", "strong", "ul", "ol", "li", "br", "blockquote", "pre"}
 
@@ -120,11 +127,20 @@ def story_html(story: dict, anchor: str, made: datetime, lang: str) -> str:
     title = inline(story["title"])
     if story["url"]:
         title = f'<a href="{html.escape(html.unescape(story["url"]))}" rel="noopener noreferrer">{re.sub(r"</?a[^>]*>", "", title)}</a>'
-    blocks = [(inline(name), render("\n".join(body).strip())) for name, body in story["blocks"]]
+    trust = next((block for block in story["blocks"] if block[0] in TRUST_BLOCK), None)
+    blocks = [(inline(name), render("\n".join(body).strip())) for name, body in story["blocks"] if name not in TRUST_BLOCK]
     lead = render("\n".join(story["lead"]).strip())
     if not lead and blocks:  # engineering posts have no lead paragraph
         lead = blocks.pop(0)[1]
-    meta = ""
+    label = ""
+    if trust:
+        why = "\n".join(trust[1]).strip()
+        name = re.split(r"[。.]", why, maxsplit=1)[0]
+        if name in TRUST:
+            label = f'<span class="trust {TRUST[name]}">{html.escape(name)}</span>'.replace(' "', '"')
+            why = why[len(name) + 1:].strip()
+        blocks.insert(0, (inline(trust[0]), render(why)))
+    meta = f'<p class="meta">{label}</p>' if label else ""
     if story["meta"]:
         m = story["meta"]
         author = inline(m["author"])
@@ -132,7 +148,7 @@ def story_html(story: dict, anchor: str, made: datetime, lang: str) -> str:
         if m["source"] == "telegram" and author:
             name += f" @{author}"
         talk = f'<a href="{html.escape(html.unescape(m["talk"]))}" rel="noopener noreferrer">{t["talk"]}</a>' if m["talk"] else ""
-        meta = f'<p class="meta"><span>{name}</span><time>{shanghai_time(m["time"], made, lang)}</time>{talk}</p>'
+        meta = f'<p class="meta">{label}<span>{name}</span><time>{shanghai_time(m["time"], made, lang)}</time>{talk}</p>'
     refs = []
     for li in BeautifulSoup(story["refs"], "html.parser").find_all("li"):
         a = li.find("a", href=re.compile(r"^https?://"))
@@ -192,6 +208,9 @@ h3 a:hover{text-decoration:underline;text-decoration-thickness:2px}
 .s9{--size:2.6rem}.s8{--size:2rem}.s7{--size:1.55rem}.s6{--size:1.28rem}.s5{--size:1.12rem}
 article>div>p{margin:.7rem 0 0}
 .meta{display:flex;flex-wrap:wrap;gap:0 1.1rem;font-size:.9rem;color:var(--soft)}
+.trust{border:1px solid currentColor;border-radius:3px;padding:0 .4em;line-height:1.5;align-self:center}
+.trust.backed{background:var(--soft);border-color:var(--soft);color:var(--sky)}
+.trust.doubt{color:var(--dawn);border-style:dashed}
 details{margin-top:.5rem}
 summary{cursor:pointer;font-size:.9rem;color:var(--link);padding:.4rem 0}
 .more{padding:.2rem 0 .4rem 1.1rem;border-left:3px solid var(--line);font-size:1rem}
