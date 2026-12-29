@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +15,8 @@ import pytest
 from bs4 import BeautifulSoup
 
 from src.ai import client as ai_client
-from src.models import AIConfig, Config
+from src.models import AIConfig, Config, ContentItem
+from src.processing import tools
 from src.processing.profiles import ProfileRegistry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +34,7 @@ def load(name: str):
 make_html = load("local/make_html.py")
 horizon_go = load("local/horizon_go.py")
 collector = load("collect_nodeseek.py")
+fulltext = load("local/fulltext.py")
 
 BRIEFING = """# Horizon 每日速递
 
@@ -137,6 +140,11 @@ def test_search_codes_are_removed(text, expected):
     assert horizon_go.strip_codes(text) == expected
 
 
+def test_escaped_code_is_shown_as_code():
+    text = r"PHP 会执行 \`user\_admin.php\`，\`get\_page\(\)\` 返回 \`&lt;b&gt;\`"
+    assert make_html.inline(text) == "PHP 会执行 <code>user_admin.php</code>，<code>get_page()</code> 返回 <code>&lt;b&gt;</code>"
+
+
 def test_go_headers_are_only_sent_to_opencode(monkeypatch):
     sent = {}
 
@@ -200,3 +208,118 @@ def test_example_config_is_valid():
     registry = ProfileRegistry.from_config(config, base_dir=ROOT)
     registry.validate_config(config)
     assert "cn-forum" in {source.profile for source in config.sources.rss}
+
+
+def news(url: str, content: str | None = None, **kwargs) -> ContentItem:
+    fields = {"title": "Title", "profile": "tech-news", **kwargs}
+    return ContentItem(id=url, source_type="rss", url=url, content=content,
+                       published_at=datetime(2026, 12, 28, tzinfo=timezone.utc), **fields)
+
+
+CARD = '<aside class="onebox"><header><a href="https://news.example.com/a">site</a></header></aside>'
+
+
+@pytest.mark.parametrize(
+    ("post", "expected"),
+    [
+        (CARD + '<a href="https://other.example.com/b">more</a>', "https://news.example.com/a"),
+        ('<a href="https://cdn3.ldstatic.com/x.png"><img></a><a href="https://news.example.com/a">原文</a>', "https://news.example.com/a"),
+        ('<a href="http://Paint.NET">Paint.NET</a> <a href="https://a.example.com/1">1</a> <a href="https://b.example.com/2">2</a>', None),
+        ('<a href="https://www.example.com/">网站好像复活了</a>', None),
+        ('<a href="https://linux.do/t/topic/1">阅读完整话题</a>', None),
+        ("没有链接", None),
+    ],
+)
+def test_original_article_of_a_repost(post, expected):
+    assert fulltext.original_link(post) == expected
+
+
+def test_reposts_link_to_the_article_and_keep_the_thread(tmp_path):
+    feed_file = tmp_path / "news.xml"
+    escaped = CARD.replace("<", "&lt;")
+    feed_file.write_text(f"<rss><channel><item><link>https://linux.do/t/topic/1</link>"
+                         f"<description>{escaped}</description></item></channel></rss>", encoding="utf-8")
+    items = [news("https://linux.do/t/topic/1"), news("https://linux.do/t/topic/2")]
+    assert fulltext.link_to_originals(items, fulltext.reposts(feed_file)) == 1
+    assert str(items[0].url) == "https://news.example.com/a"
+    assert items[0].metadata["discussion_url"] == "https://linux.do/t/topic/1"
+    assert str(items[1].url) == "https://linux.do/t/topic/2" and "discussion_url" not in items[1].metadata
+    assert fulltext.reposts(tmp_path / "missing.xml") == {}
+
+
+class FakePages:
+    def __init__(self, pages: dict[str, object]):
+        self.pages, self.asked = pages, []
+
+    async def extract(self, url, client):
+        self.asked.append(url)
+        page = self.pages.get(url)
+        if isinstance(page, Exception):
+            raise page
+        if isinstance(page, float):
+            await asyncio.sleep(page)
+        return page if isinstance(page, str) else None
+
+
+def test_full_text_is_added_only_where_it_helps(monkeypatch):
+    article = "正文" * 400
+    items = {
+        "headline": news("https://a.example.com/1"),
+        "teaser": news("https://a.example.com/2", "一句话"),
+        "complete": news("https://a.example.com/3", "长" * 2000),
+        "forum": news("https://a.example.com/4", profile="cn-forum"),
+        "thread": news("https://linux.do/t/topic/1"),
+        "broken": news("https://a.example.com/5", "原来的内容"),
+        "notice": news("https://a.example.com/6", "原来的内容"),
+    }
+    pages = FakePages({f"https://a.example.com/{n}": article for n in (1, 2, 3, 4)}
+                      | {"https://a.example.com/5": OSError("reset"), "https://a.example.com/6": "Enable JavaScript"})
+    monkeypatch.setattr(fulltext, "extractor", pages)
+    assert asyncio.run(fulltext.add_full_text(list(items.values()))) == (2, 4)
+    assert items["headline"].content == article
+    assert items["teaser"].content.startswith("一句话\n\n[Full text") and article in items["teaser"].content
+    assert items["broken"].content == items["notice"].content == "原来的内容"
+    assert sorted(pages.asked) == [f"https://a.example.com/{n}" for n in (1, 2, 5, 6)]
+
+
+def test_slow_pages_do_not_hold_up_the_briefing(monkeypatch):
+    items = [news("https://a.example.com/1"), news("https://a.example.com/2")]
+    monkeypatch.setattr(fulltext, "extractor", FakePages({"https://a.example.com/1": "正文" * 400, "https://a.example.com/2": 30.0}))
+    start = time.monotonic()
+    assert asyncio.run(fulltext.add_full_text(items, total_seconds=0.3)) == (1, 2)
+    assert time.monotonic() - start < 5 and items[1].content is None
+
+
+def test_subscriber_only_articles_are_left_out():
+    assert not fulltext.readable(news("https://lwn.net/Articles/1/", title="[$] File descriptors"))
+    assert fulltext.readable(news("https://lwn.net/Articles/2/", title="OpenSSH 10.7 released"))
+
+
+def test_horizon_runs_the_added_steps(monkeypatch):
+    orchestrator = fulltext.HorizonOrchestrator
+    for owner, name in ((orchestrator, "merge_cross_source_duplicates"), (orchestrator, "collect_for_digest"),
+                        (tools.WebSearchTool, "execute")):
+        monkeypatch.setattr(owner, name, getattr(owner, name))  # restored after the test
+    monkeypatch.setattr(tools, "_search_links", lambda query, timeout: [
+        {"title": "A", "href": "https://a.example.com/1", "body": "snippet"},
+        {"title": "B", "href": "https://x.com/post", "body": "snippet"},
+    ])
+    monkeypatch.setattr(fulltext, "extractor", FakePages({"https://a.example.com/1": "字" * 5000}))
+    monkeypatch.setattr(fulltext, "reposts", lambda path: {"https://linux.do/t/topic/1": "https://a.example.com/1"})
+    fulltext.install()
+
+    class Collector:
+        async def fetch(self, since):
+            items = [news("https://linux.do/t/topic/1"), news("https://a.example.com/1", title="Same story"),
+                     news("https://lwn.net/Articles/1/", title="[$] Paid")]
+            return SimpleNamespace(total_fetched=len(items), items=items)
+
+    horizon = SimpleNamespace(collector=Collector(), icons={"fetched": "", "merge": ""}, console=SimpleNamespace(print=lambda *a: None))
+    horizon.merge_cross_source_duplicates = lambda items: orchestrator.merge_cross_source_duplicates(horizon, items)
+    _, items = asyncio.run(orchestrator.collect_for_digest(horizon, None))
+    assert [str(i.url) for i in items] == ["https://a.example.com/1"]
+    assert items[0].metadata["discussion_url"] == "https://linux.do/t/topic/1" and len(items[0].content) == 5000
+
+    first, second = asyncio.run(tools.WebSearchTool().execute({"query": "q"}))
+    assert first["text"].startswith("snippet\n[Start of the page] ") and len(first["text"]) < fulltext.REFERENCE_CHARS + 50
+    assert second["text"] == "snippet"

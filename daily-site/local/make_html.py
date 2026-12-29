@@ -44,11 +44,19 @@ GROUP = re.compile(r"^## (?!\[)(.+?)\s*$")
 META = re.compile(r"^(\S+) · (.*?) ?·? ?((?:[A-Z][a-z]{2} \d+, |\d+月\d+日 )\d\d:\d\d)(?: · \[[^\]]+\]\((https?://\S+)\))?\s*$")
 BLOCK = re.compile(r"^\*\*「(.+?)」\*\*\s*(.*)$")
 TAGS = re.compile(r"^\*\*[^*「]+\*\*[:：] *(?=.*`#)(.*)$")
+ESCAPED_CODE = re.compile(r"\\`([^`]+?)\\`")
 ALLOWED = {"p", "a", "code", "em", "strong", "ul", "ol", "li", "br", "blockquote", "pre"}
+
+
+def plain_code(match: re.Match) -> str:
+    """Horizon escapes the backticks around code, which would show them on the page."""
+    code = html.unescape(re.sub(r"\\([^\w\s]|_)", r"\1", match[1]))
+    return f"`{code}`"
 
 
 def render(text: str) -> str:
     """Markdown to HTML, keeping only plain text formatting: posts come from strangers."""
+    text = ESCAPED_CODE.sub(plain_code, text)
     soup = BeautifulSoup(markdown.markdown(text), "html.parser")
     for tag in soup.find_all(["script", "style", "iframe", "object", "svg"]):
         tag.decompose()
@@ -175,14 +183,13 @@ nav li a{display:block;padding:.22rem 0;color:var(--soft);text-decoration:none}
 nav a:hover{color:var(--link);text-decoration:underline}
 section+section{margin-top:3.5rem}
 h2{font-size:1.25rem;line-height:1.2;margin:0 0 1.5rem;padding-bottom:.5rem;border-bottom:1px solid var(--line);scroll-margin-top:1rem}
-article{display:grid;grid-template-columns:2.4rem minmax(0,1fr);scroll-margin-top:1rem}
+article{display:grid;grid-template-columns:3rem minmax(0,1fr);align-items:baseline;scroll-margin-top:1rem}
 article+article{margin-top:2.5rem}
 h3,.score{margin:0;line-height:1.15;font-size:var(--size)}
 h3 a{color:inherit;text-decoration:none}
 h3 a:hover{text-decoration:underline;text-decoration-thickness:2px}
-.score{color:var(--dawn)}
+.score{color:var(--dawn);font-size:1.55rem;white-space:nowrap}
 .s9{--size:2.6rem}.s8{--size:2rem}.s7{--size:1.55rem}.s6{--size:1.28rem}.s5{--size:1.12rem}
-.s9,.s8{grid-template-columns:2.4rem minmax(0,1fr)}
 article>div>p{margin:.7rem 0 0}
 .meta{display:flex;flex-wrap:wrap;gap:0 1.1rem;font-size:.9rem;color:var(--soft)}
 details{margin-top:.5rem}
@@ -207,7 +214,8 @@ main{max-width:42rem;margin:auto}
 @media(max-width:36rem){
 .issues li{grid-template-columns:minmax(0,1fr)}
 .s9{--size:2rem}.s8{--size:1.65rem}.s7{--size:1.38rem}.s6{--size:1.2rem}.s5{--size:1.08rem}
-article,.s9,.s8{grid-template-columns:1.75rem minmax(0,1fr)}
+article{grid-template-columns:2.4rem minmax(0,1fr)}
+.score{font-size:1.25rem}
 }
 :lang(zh) :is(h1,h2,h3){text-wrap:wrap}
 @media print{nav,.actions{display:none}.page{display:block}}

@@ -9,6 +9,10 @@
   },
   "match": "match.md",
   "analysis": "analysis.md",
+  "content": {
+    "analysis_max_chars": 3000,
+    "enrichment_max_chars": 30000
+  },
   "enrichment": {
     "prompt": "enrichment.md",
     "blocks": [
