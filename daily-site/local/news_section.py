@@ -1,4 +1,4 @@
-"""The news column of the page: a Horizon briefing (Markdown) as items, see board.py.
+"""The news on the page, from a Horizon briefing (Markdown), see board.py.
 
 Runs inside the Horizon container, which has the markdown and beautifulsoup4 packages.
 The pictures are files that pictures.py put in images/ next to the page. To take one down, delete its file and make
@@ -13,15 +13,14 @@ from urllib.parse import urlsplit
 import markdown
 from bs4 import BeautifulSoup
 
-from parts import SHANGHAI, item  # next to this file
+from parts import SHANGHAI, article  # next to this file
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 SOURCES = {"hackernews": "Hacker News", "telegram": "Telegram", "github": "GitHub", "reddit": "Reddit",
            "twitter": "X", "bluesky": "Bluesky", "mastodon": "Mastodon", "gdelt": "GDELT", "google_news": "Google News"}
 TEXT = {
-    "en": {"name": "News", "note": "{n} stories, with their scores", "refs": "References", "talk": "Discussion",
-           "open": "Read the original", "credit": "Picture: "},
-    "zh": {"name": "新闻", "note": "{n} 条，数字是评分", "refs": "参考链接", "talk": "讨论", "open": "看原文", "credit": "图片来源："},
+    "en": {"name": "News", "refs": "References", "talk": "Read the discussion", "score": "Score {}", "unfold": "Read on", "credit": "Picture: "},
+    "zh": {"name": "新闻", "refs": "参考链接", "talk": "看讨论", "score": "评分 {}", "unfold": "展开全文", "credit": "图片来源："},
 }
 HEADING = re.compile(r"^#{2,3} (?:\[((?:\\.|[^\\\]])+)\]\((https?://\S+)\)|(.+?)) \u2b50\ufe0f? ([\d.]+|\?)/10\s*$")
 GROUP = re.compile(r"^## (?!\[)(.+?)\s*$")
@@ -37,7 +36,7 @@ TRUST = {"多方印证": "backed", "Confirmed by several": "backed",
 # Written by pictures.py: the file name, which contains the size, and a caption.
 PICTURE_BLOCK = {"配图", "Picture"}
 PICTURE = re.compile(r"images/(\d{4}-\d\d-\d\d-[0-9a-f]{12}-(\d+)x(\d+)\.webp) (.+)", re.S)
-TALLEST = 26  # rem
+TALLEST = 16  # rem
 ESCAPED_CODE = re.compile(r"\\`([^`]+?)\\`")
 ALLOWED = {"p", "a", "code", "em", "strong", "ul", "ol", "li", "br", "blockquote", "pre"}
 
@@ -124,23 +123,24 @@ def picture_html(story: dict, out: Path, lang: str) -> str:
             f'<figcaption>{caption}<span>{TEXT[lang]["credit"]}{credit}</span></figcaption></figure>')
 
 
-def story_item(story: dict, anchor: str, made: datetime, lang: str, out: Path) -> dict:
+def story_html(story: dict, made: datetime, lang: str, out: Path) -> str:
     t = TEXT[lang]
     score = float(story["score"]) if story["score"] != "?" else 0
     title = re.sub(r"</?a[^>]*>", "", inline(story["title"]))
-    url = html.escape(html.unescape(story["url"] or ""))
+    if story["url"]:
+        title = f'<a href="{html.escape(html.unescape(story["url"]))}" rel="noopener noreferrer">{title}</a>'
     trust = next((block for block in story["blocks"] if block[0] in TRUST_BLOCK), None)
     blocks = [(inline(name), render("\n".join(body).strip())) for name, body in story["blocks"]
               if name not in TRUST_BLOCK | PICTURE_BLOCK]
     lead = render("\n".join(story["lead"]).strip())
     if not lead and blocks:  # engineering posts have no lead paragraph
         lead = blocks.pop(0)[1]
-    meta = ""
+    facts, talk = [], ""
     if trust:
         why = "\n".join(trust[1]).strip()
         name = re.split(r"[。.]", why, maxsplit=1)[0]
         if name in TRUST:
-            meta = f'<span class="trust {TRUST[name]}">{html.escape(name)}</span>'.replace(' "', '"')
+            facts.append(f'<i class="{TRUST[name]}">{html.escape(name)}</i>' if TRUST[name] else html.escape(name))
             why = why[len(name) + 1:].strip()
         blocks.append((inline(trust[0]), render(why)))
     if story["meta"]:
@@ -149,25 +149,20 @@ def story_item(story: dict, anchor: str, made: datetime, lang: str, out: Path) -
         name = author if m["source"] == "rss" else SOURCES.get(m["source"], html.escape(m["source"]))
         if m["source"] == "telegram" and author:
             name += f" @{author}"
-        meta += f'<span>{name}</span><time>{shanghai_time(m["time"], made, lang)}</time>'
-    if url:
-        meta += f'<a class="open" href="{url}" rel="noopener noreferrer">{t["open"]}</a>'
-    if story["meta"] and story["meta"]["talk"]:
-        meta += f'<a href="{html.escape(html.unescape(story["meta"]["talk"]))}" rel="noopener noreferrer">{t["talk"]}</a>'
-    more = "".join(f"<h3>{name}</h3>{body}" for name, body in blocks)
+        facts += [name, f'<time>{shanghai_time(m["time"], made, lang)}</time>']
+        if m["talk"]:
+            talk = f'<p><a href="{html.escape(html.unescape(m["talk"]))}" rel="noopener noreferrer">{t["talk"]}</a></p>'
+    facts.append(t["score"].format(story["score"].removesuffix(".0")))
+    more = "".join(f"<h5>{name}</h5>{body}" for name, body in blocks) + talk
     refs = []
     for li in BeautifulSoup(story["refs"], "html.parser").find_all("li"):
         a = li.find("a", href=re.compile(r"^https?://"))
         label = html.escape(li.get_text())
         refs.append(f'<li><a href="{html.escape(a["href"])}" rel="noopener noreferrer">{label}</a></li>' if a else f"<li>{label}</li>")
     if refs:
-        more += f'<h3>{t["refs"]}</h3><ul class="refs">{"".join(refs)}</ul>'
-    if story["tags"]:
-        more += '<p class="tags">' + "".join(f"<span>{html.escape(tag)}</span>" for tag in story["tags"]) + "</p>"
-    heading = f'<h2><a href="{url}" rel="noopener noreferrer">{title}</a></h2>' if url else f"<h2>{title}</h2>"
-    body = heading + (f'<p class="meta">{meta}</p>' if meta else "") + f'<div class="lead">{lead}</div>' + picture_html(story, out, lang) + more
+        more += f'<h5>{t["refs"]}</h5><ul>{"".join(refs)}</ul>'
     level = 2 if score >= 9 else 1 if score >= 8 else 0
-    return item(anchor, story["score"].removesuffix(".0"), (score - 4) / 6, title, body, level)
+    return article(title, f'<div class="lead">{lead}</div>' + picture_html(story, out, lang), facts, more, t["unfold"], level)
 
 
 def language(source: Path) -> str:
@@ -179,8 +174,8 @@ def made_at(source: Path) -> datetime:
     return datetime.fromtimestamp(source.stat().st_mtime, SHANGHAI)
 
 
-def column(source: Path, out: Path) -> tuple[dict, int]:
-    """The column, and how many items the stories were chosen from."""
+def section(source: Path, out: Path) -> tuple[dict, int]:
+    """The section, and how many items the stories were chosen from."""
     text, lang, made = source.read_text(encoding="utf-8"), language(source), made_at(source)
     groups = parse(text)
     count = sum(len(g["stories"]) for g in groups)
@@ -188,6 +183,5 @@ def column(source: Path, out: Path) -> tuple[dict, int]:
     if count != expected:
         raise ValueError(f"{source}: found {count} stories, expected {expected}; the briefing format may have changed")
     numbers = [int(n) for n in re.findall(r"\d+", next((x for x in text.split("\n") if x.startswith("> ")), ""))]
-    items = [(re.sub(r"<[^>]+>", "", inline(group["name"])), [story_item(story, f"n{gi}-{si}", made, lang, out) for si, story in enumerate(group["stories"], 1)])
-             for gi, group in enumerate(groups, 1)]
-    return {"id": "news", "name": TEXT[lang]["name"], "note": TEXT[lang]["note"].format(n=count), "groups": items}, max(numbers, default=count)
+    shown = [(re.sub(r"<[^>]+>", "", inline(group["name"])), "".join(story_html(story, made, lang, out) for story in group["stories"])) for group in groups]
+    return {"id": "news", "name": TEXT[lang]["name"], "count": count, "groups": shown}, max(numbers, default=count)
