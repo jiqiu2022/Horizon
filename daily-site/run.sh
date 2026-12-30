@@ -21,13 +21,7 @@ fetch() {
 }
 fetch linuxdo-top.xml "https://linux.do/top.rss?period=daily"
 sleep 2
-fetch linuxdo-news.xml "https://linux.do/c/news/34.rss"
-# One page holds 25 posts, about half a day: get three so a daily run misses nothing.
-sleep 2
-fetch linuxdo-news-2.xml "https://linux.do/c/news/34.rss?page=1"
-sleep 2
-fetch linuxdo-news-3.xml "https://linux.do/c/news/34.rss?page=2"
-python3 local/merge_feeds.py feeds/linuxdo-news.xml feeds/linuxdo-news-2.xml feeds/linuxdo-news-3.xml || true
+python3 collect_linuxdo.py || true  # linuxdo-all.xml and linuxdo-news.xml, in about 2 minutes
 python3 local/drop_repeats.py feeds/linuxdo-top.xml feeds/linuxdo-news.xml || true
 python3 collect_nodeseek.py || true  # cron keeps the rest of the day; see README.md
 
@@ -45,6 +39,15 @@ else
     echo "WARNING: could not add Pillow to $image; this issue will have no pictures" >&2
 fi
 
+# The forum overview is made at the same time as the issue, and can fail without harming it.
+forum() {
+    timeout --signal=TERM --kill-after=30s 1200s \
+        docker compose run --rm -T -v "$SITE/feeds:/feeds:ro" -v "$SITE/local:/local:ro" -e PYTHONPATH=/app \
+        --entrypoint .venv/bin/python horizon /local/forum.py </dev/null
+}
+forum > "$SITE/logs/forum.log" 2>&1 &
+forum=$!
+
 code=0
 # shellcheck disable=SC2016  # expanded inside the container
 timeout --signal=TERM --kill-after=60s 3600s \
@@ -58,9 +61,15 @@ timeout --signal=TERM --kill-after=60s 3600s \
         done
         exec $HORIZON_CMD "$@"' sh "$@" || code=$?
 
+forum_code=0
+wait "$forum" || forum_code=$?
+cat "$SITE/logs/forum.log"
+[ "$forum_code" = 0 ] || echo "WARNING: no forum overview today" >&2
+
 # Horizon saves briefings readable only by the container user; let the server user read them too.
 # After a good run, also update the website in data/html.
-docker compose run --rm -T -v "$SITE/local:/local:ro" -e RUN_CODE="$code" --entrypoint sh horizon -c '
+docker compose run --rm -T -v "$SITE/local:/local:ro" -e RUN_CODE="$code" -e FORUM_CODE="$forum_code" --entrypoint sh horizon -c '
     chmod g+r data/summaries/*.md
+    [ "$FORUM_CODE" != 0 ] || .venv/bin/python /local/forum_page.py
     [ "$RUN_CODE" != 0 ] || .venv/bin/python /local/make_html.py' </dev/null || echo "WARNING: could not make the HTML page" >&2
 exit "$code"

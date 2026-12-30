@@ -9,7 +9,8 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -38,7 +39,10 @@ def load(name: str):
 make_html = load("local/make_html.py")
 horizon_go = load("local/horizon_go.py")
 collector = load("collect_nodeseek.py")
-sys.path.insert(0, str(SITE / "local"))  # trust.py imports the file next to it
+sys.path[:0] = [str(SITE), str(SITE / "local")]  # some scripts import the file next to them
+linuxdo = load("collect_linuxdo.py")
+forum = load("local/forum.py")
+forum_page = load("local/forum_page.py")
 fulltext = load("local/fulltext.py")
 trust = load("local/trust.py")
 pictures = load("local/pictures.py")
@@ -184,15 +188,82 @@ def test_horizon_still_has_the_method_the_cleanup_wraps(monkeypatch):
     assert (artifact.title, block.content) == ("标题", "内容")
 
 
-def test_feed_pages_are_merged_and_repeats_dropped(tmp_path):
-    first = feed(tmp_path / "news.xml", "a", "b")
-    second = feed(tmp_path / "news-2.xml", "b", "c")
-    top = feed(tmp_path / "top.xml", "c", "d")
-    missing = tmp_path / "news-3.xml"  # a failed download
-    subprocess.run([sys.executable, SITE / "local/merge_feeds.py", first, second, missing], check=True)
-    assert links(first) == ["a", "b", "c"] and not second.exists()
-    subprocess.run([sys.executable, SITE / "local/drop_repeats.py", top, first], check=True)
+def test_repeats_are_dropped_from_the_top_posts(tmp_path):
+    news, top = feed(tmp_path / "news.xml", "a", "c"), feed(tmp_path / "top.xml", "c", "d")
+    subprocess.run([sys.executable, SITE / "local/drop_repeats.py", top, news], check=True)
     assert links(top) == ["d"]
+
+
+def linuxdo_page(*posts: tuple[str, float, str]) -> bytes:
+    """Posts are (link, hours ago, section)."""
+    now = datetime.now(timezone.utc)
+    items = "".join(f"<item><title>{link}</title><link>{link}</link><category>{section}</category>"
+                    f"<pubDate>{format_datetime(now - timedelta(hours=hours))}</pubDate></item>" for link, hours, section in posts)
+    return f"<rss><channel><title>L</title><link>site</link>{items}</channel></rss>".encode()
+
+
+@pytest.fixture
+def linuxdo_pages(monkeypatch, tmp_path):
+    """Serve these pages instead of Linux.do; None is a failed download."""
+    pages, asked = [], []
+
+    def download(url: str) -> bytes:
+        asked.append(url)
+        if (page := pages[len(asked) - 1]) is None:
+            raise subprocess.CalledProcessError(22, "curl", stderr=b"403")
+        return page
+
+    monkeypatch.setattr(linuxdo, "FEEDS", tmp_path)
+    monkeypatch.setattr(linuxdo, "PAUSE", 0)
+    monkeypatch.setattr(linuxdo.newest, "__defaults__", (download,))
+    return SimpleNamespace(pages=pages, asked=asked, folder=tmp_path)
+
+
+def test_a_day_of_linuxdo_posts_is_collected_once_each(linuxdo_pages):
+    linuxdo_pages.pages += [
+        linuxdo_page(("pinned", 900, "公告"), ("a", 1, "前沿快讯"), ("b", 2, "搞七捻三")),
+        linuxdo_page(("b", 2, "搞七捻三"), ("c", 23, "前沿快讯"), ("old", 25, "前沿快讯")),
+        linuxdo_page(("older", 26, "前沿快讯")),
+    ]
+    assert linuxdo.main() == 0 and len(linuxdo_pages.asked) == 3
+    assert links(linuxdo_pages.folder / "linuxdo-all.xml") == ["site", "a", "b", "c"]
+    assert links(linuxdo_pages.folder / "linuxdo-news.xml") == ["site", "a", "c"]
+
+
+def test_a_failed_page_keeps_the_posts_so_far(linuxdo_pages, capsys):
+    linuxdo_pages.pages += [linuxdo_page(("a", 1, "搞七捻三")), None]
+    assert linuxdo.main() == 0 and links(linuxdo_pages.folder / "linuxdo-all.xml") == ["site", "a"]
+    assert "WARNING: Linux.do page 2 failed, 1 posts so far: 403" in capsys.readouterr().err
+
+
+def test_a_failed_download_leaves_no_old_posts(linuxdo_pages):
+    old = [feed(linuxdo_pages.folder / name, "old") for name in ("linuxdo-all.xml", "linuxdo-news.xml")]
+    linuxdo_pages.pages += [None]
+    assert linuxdo.main() == 1 and not any(path.exists() for path in old)
+
+
+def test_only_allowed_linuxdo_feeds_are_fetched():
+    """robots.txt closes /c/ (single sections) and /t/ (single threads) to feed readers."""
+    assert linuxdo.URL.startswith("https://linux.do/latest.rss?")
+    assert "linux.do/c/" not in (SITE / "run.sh").read_text(encoding="utf-8")
+
+
+def test_nodeseek_feed_for_the_overview_has_all_but_private_trades(tmp_path, monkeypatch):
+    now = format_datetime(datetime.now(timezone.utc), usegmt=True)
+    sections = {"1": "tech", "2": "daily", "3": "trade", "4": "carpool"}
+    posts = {n: {"title": f"第 {n} 帖怎么样？", "link": n, "text": "正文", "section": section, "author": "某人", "date": now}
+             for n, section in sections.items()}
+    for name in ("STORE", "FEED", "ALL"):
+        monkeypatch.setattr(collector, name, tmp_path / name)
+    collector.STORE.write_text(json.dumps(posts), encoding="utf-8")
+    items = "".join(f"<item><guid>{n}</guid><title>{p['title']}</title><link>{n}</link><category>{p['section']}</category>"
+                    f"<pubDate>{now}</pubDate></item>" for n, p in posts.items())
+    curl = SimpleNamespace(stdout=f"<rss><channel>{items}</channel></rss>".encode())
+    monkeypatch.setattr(collector.subprocess, "run", lambda *a, **k: curl)
+    monkeypatch.setattr(sys, "argv", ["collect_nodeseek.py"])
+    assert collector.main() == 0
+    site = "https://www.nodeseek.com"
+    assert links(collector.FEED) == [site] and sorted(links(collector.ALL)) == ["1", "2", site]  # the questions are for the overview only
 
 
 @pytest.mark.parametrize(
@@ -741,3 +812,140 @@ def test_cloudflare_leaves_package_versions_alone(tmp_path):
                       BRIEFING.replace("另一段摘要", "运行 npm install three@0.162.0"))
     before, _, after = make_html.build(source, tmp_path)[0].partition("three@0.162.0")
     assert before.rfind("<!--email_off-->") > before.rfind("<!--/email_off-->") and "<!--/email_off-->" in after
+
+
+# --- forum overview ------------------------------------------------------------------------------
+
+def test_forum_posts_are_read_from_the_feeds(tmp_path):
+    path = tmp_path / "feed.xml"
+    path.write_text("""<rss><channel>
+<item><title>免费额度</title><link>https://linux.do/t/topic/1</link><category>福利羊毛</category><pubDate>Tue, 29 Dec 2026 10:00:00 +0800</pubDate>
+<description>&lt;p&gt;每天 &lt;b&gt;100 万&lt;/b&gt;&lt;/p&gt;&lt;p&gt;&lt;small&gt;8 个帖子 - 5 位参与者&lt;/small&gt;&lt;/p&gt;&lt;p&gt;阅读完整话题&lt;/p&gt;</description></item>
+<item><title>没了</title><link>https://linux.do/t/topic/2</link><category>搞七捻三</category><pubDate>Tue, 29 Dec 2026 10:00:00 +0800</pubDate>
+<description>（话题已被作者删除）</description></item>
+<item><title>补货</title><link>https://www.nodeseek.com/post-3-1</link><category>info</category><pubDate>Tue, 29 Dec 2026 02:00:00 GMT</pubDate>
+<description>[NodeSeek 版块: 情报] 年付 9 刀</description></item></channel></rss>""", encoding="utf-8")
+    first, second = forum.read_feed(path)
+    assert (first["site"], first["text"], first["replies"], first["time"]) == ("Linux.do", "每天 100 万", 7, "2026-12-29T02:00:00+00:00")
+    assert (second["site"], second["text"], second["replies"]) == ("NodeSeek", "年付 9 刀", None)
+
+
+def forum_post(section: str, title: str, about: str, category: str, replies: int | None = 0) -> dict:
+    return {"site": "Linux.do", "section": section, "title": title, "url": f"https://linux.do/t/topic/{title}", "text": title,
+            "time": "2026-12-29T02:00:00+00:00", "replies": replies, "answer": {"about": about, "category": category}}
+
+
+class ForumAI:
+    """Answers like the model, from what each post says about itself. `fail` names the steps that go wrong."""
+
+    def __init__(self, posts: list[dict], fail: tuple = (), same: tuple = ()):
+        self.config = AIConfig(provider="openai", model="m", api_key_env="K")
+        self.posts, self.fail, self.same = posts, fail, same
+
+    async def complete(self, system: str, user: str, **_) -> str:
+        step = next(name for name in ("LABEL", "FIND", "MERGE", "ASSIGN", "CHECK") if getattr(forum, name) == system)
+        if step in self.fail:
+            return "sorry"
+        about = lambda post: post["answer"]["about"]
+        shown = [post for post in self.posts if post["title"] in user]
+        if step == "LABEL":
+            answer = {"posts": [{"id": post["id"], "gist": "一句话", **post["answer"]} for post in shown]}
+        elif step == "FIND":
+            names = {about(post) for post in shown if about(post)}
+            answer = {"topics": [{"name": name, "ids": [post["id"] for post in shown if about(post) == name] + [999]} for name in sorted(names)]}
+        elif step == "MERGE":
+            lines = [line for line in user.split("\n") if any(name in line for name in self.same)]
+            answer = {"topics": [{"name": self.same[0], "parts": [int(line.split(".")[0]) for line in lines]}] if lines else []}
+        elif step == "ASSIGN":
+            answer = {"posts": {}}
+        else:
+            answer = {"title": about(shown[0]), "summary": "大家都在说。", "category": shown[0]["answer"]["category"], "keep": [post["id"] for post in shown]}
+        return json.dumps(answer, ensure_ascii=False)
+
+
+@pytest.fixture
+def forum_day(monkeypatch):
+    async def no_wait(_):
+        return None
+    monkeypatch.setattr(forum.asyncio, "sleep", no_wait)
+    posts = [forum_post("开发调优", "Codex 又重置了", "Codex 重置", "ai-account", 40), forum_post("搞七捻三", "Tibo 发糖", "Codex 重置", "ai-account", 3),
+             forum_post("前沿快讯", "微信测试云备份", "微信云备份", "news", 5), forum_post("前沿快讯", "聊天记录能备份了", "微信云备份", "news", 9),
+             forum_post("福利羊毛", "送一个月会员", "某会员", "ai-deal", 7), forum_post("非我莫属", "公司降薪", "降薪", "life", 90),
+             forum_post("非我莫属", "我也降薪", "降薪", "life", 2)]
+    return posts, lambda **options: asyncio.run(forum.sort_posts(ForumAI(posts, **options), posts, say=lambda _: None))
+
+
+def test_posts_about_the_same_thing_come_together(forum_day):
+    posts, sort = forum_day
+    day = sort()
+    assert {topic["title"]: sorted(topic["posts"]) for topic in day["topics"]} == {"Codex 重置": [1, 2], "微信云备份": [3, 4]}  # personal stories stay apart
+    assert len(day["posts"]) == 7 and [post["gist"] for post in posts[4:]] == ["一句话", "", ""]
+
+
+def test_topics_with_two_names_become_one(forum_day):
+    _, sort = forum_day
+    topics = sort(same=("Codex 重置", "微信云备份"))["topics"]
+    assert len(topics) == 1 and sorted(topics[0]["posts"]) == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("step", ["FIND", "MERGE", "ASSIGN", "CHECK"])
+def test_a_failed_step_never_loses_a_post(forum_day, step):
+    posts, sort = forum_day
+    day = sort(fail=(step,))
+    assert len(day["posts"]) == 7 and all(post["category"] in forum.CATEGORIES for post in posts)
+    assert len(day["topics"]) == (0 if step in ("FIND", "CHECK") else 2)
+
+
+def test_without_the_ai_there_is_no_overview(forum_day):
+    with pytest.raises(SystemExit, match="could not sort"):
+        forum_day[1](fail=("LABEL",))
+
+
+def test_requests_with_different_settings_do_not_mix():
+    desk = forum.Desk(ForumAI([]))
+    quick, careful = desk.thinking(forum.QUICK), desk.thinking(forum.CAREFUL)
+    assert (quick.config.extra_body, careful.config.extra_body, desk.client.config.extra_body) == (forum.QUICK, forum.CAREFUL, None)
+
+
+def test_every_section_has_a_known_category():
+    assert set(forum.BY_SECTION.values()) | forum.APART <= set(forum.CATEGORIES)
+
+
+@pytest.fixture
+def forum_site(tmp_path, monkeypatch, forum_day):
+    monkeypatch.chdir(tmp_path)
+    posts, sort = forum_day
+    posts[4] |= {"title": "<script>alert(1)</script>", "url": 'https://linux.do/t/topic/5"onclick="x'}
+    day = {"made": "2026-12-29T07:05:00+08:00", **sort()}
+    (tmp_path / "data/forum").mkdir(parents=True)
+    (tmp_path / "data/forum/2026-12-29.json").write_text(json.dumps(day), encoding="utf-8")
+    briefing(tmp_path / "data/summaries", "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 10, tzinfo=timezone.utc))
+    monkeypatch.setattr(sys, "argv", ["x"])
+    return tmp_path / "data/html"
+
+
+def test_forum_page_shows_every_post_once(forum_site):
+    forum_page.main()
+    text = (forum_site / "forum.html").read_text(encoding="utf-8")
+    page = BeautifulSoup(text, "html.parser")
+    assert text == (forum_site / "forum-2026-12-29.html").read_text(encoding="utf-8")
+    assert len(page.select(".posts li")) == 7 and not page.find("script") and not page.find(onclick=True)
+    assert [h2.contents[0] for h2 in page.select("h2")] == ["聊得最多", "AI 羊毛", "新闻资讯", "AI 账号与额度", "职场与生活"]
+    assert [a.get_text() for a in page.select(".hot a")] == ["Codex 重置", "微信云备份"]  # as many posts, more replies
+    assert all(page.find(id=a["href"][1:]) for a in page.select(".hot a, nav a"))
+    assert page.select_one("#life").parent.find("details")  # personal posts need a click
+
+
+def test_issue_archive_and_forum_page_link_to_each_other(forum_site):
+    forum_page.main()
+    make_html.main()
+    read = lambda name: BeautifulSoup((forum_site / name).read_text(encoding="utf-8"), "html.parser")
+    for name in ("index.html", "archive.html"):
+        assert read(name).find("a", href="forum-2026-12-29.html")
+    links = [a["href"] for a in read("forum.html").select(".actions a")]
+    assert "archive.html" in links and all((forum_site / link).exists() for link in links)
+
+
+def test_issue_without_a_forum_page_has_no_link_to_it(forum_site):
+    make_html.main()
+    assert "forum-" not in "".join((forum_site / name).read_text(encoding="utf-8") for name in ("index.html", "archive.html"))

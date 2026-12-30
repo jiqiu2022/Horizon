@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Keep a rolling day of NodeSeek posts, because its RSS feed only holds the newest 20.
 
-Run every few minutes from cron. Writes feeds/nodeseek.xml, which run.sh hands to Horizon.
-Chat, private trading and plain questions are left out so they do not use up AI calls.
+Run every few minutes from cron. Writes two feeds, which run.sh hands on:
+  feeds/nodeseek.xml       for Horizon, without chat, private trading and plain questions
+  feeds/nodeseek-all.xml   for the forum overview (local/forum.py), only without private trading
 """
 import json
 import os
@@ -15,12 +16,13 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-STORE, FEED = ROOT / "state/nodeseek.json", ROOT / "feeds/nodeseek.xml"
+STORE, FEED, ALL = ROOT / "state/nodeseek.json", ROOT / "feeds/nodeseek.xml", ROOT / "feeds/nodeseek-all.xml"
 URL = "https://rss.nodeseek.com/"
 USER_AGENT = "Horizon/2.1.0 (+https://github.com/Thysrael/Horizon)"
 KEEP_HOURS = 26
-MAX_POSTS = 300  # upper limit on posts handed to the AI per run
+MAX_POSTS = 300  # upper limit on posts handed to Horizon per run
 SECTIONS = {"tech": "技术", "info": "情报", "review": "测评", "promotion": "推广", "dev": "开发", "expose": "曝光"}
+PRIVATE = {"trade", "carpool"}  # single sales between members
 QUESTION = re.compile(r"[?？吗呢么]\s*$|求推荐|求助|求教|求问|求购|请教|请问|问一下|问下|有没有|有人|有无|谁有|咨询")
 DUMP = re.compile(r"^\W*(基本信息|硬件质量|网络质量|IP质量)")  # pasted benchmark output with no commentary
 FIRST = re.compile(r"漏洞|被黑|入侵|后门|跑路|泄露|倒闭|宕机|涨价|停售|开源|教程|脚本|项目|实测|对比|攻略")
@@ -38,6 +40,21 @@ def wanted(post: dict) -> bool:
     if DUMP.search(post["text"]):
         return False
     return post["section"] in SECTIONS and not QUESTION.search(post["title"]) and not TRADE.search(post["title"])
+
+
+def save(path: Path, posts: dict[str, dict]) -> None:
+    rss = ET.Element("rss", version="2.0")
+    channel = ET.SubElement(rss, "channel")
+    for tag, text in (("title", "NodeSeek"), ("link", "https://www.nodeseek.com"), ("description", "NodeSeek, last day")):
+        ET.SubElement(channel, tag).text = text
+    for guid, p in sorted(posts.items(), key=lambda kp: parsedate_to_datetime(kp[1]["date"]), reverse=True):
+        item = ET.SubElement(channel, "item")
+        section = SECTIONS.get(p["section"], p["section"])
+        for tag, text in (("title", p["title"]), ("link", p["link"]), ("author", p["author"]), ("category", p["section"]),
+                          ("pubDate", p["date"]), ("description", f"[NodeSeek 版块: {section}] {p['text']}")):
+            ET.SubElement(item, tag).text = text
+        ET.SubElement(item, "guid", isPermaLink="false").text = guid
+    write(path, '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(rss, encoding="unicode"))
 
 
 def main() -> int:
@@ -78,17 +95,8 @@ def main() -> int:
         rest = [kp for kp in chosen if not FIRST.search(kp[1]["title"])]
         room = MAX_POSTS - len(first)
         chosen = first + [rest[i * len(rest) // room] for i in range(min(room, len(rest)))]
-    rss = ET.Element("rss", version="2.0")
-    channel = ET.SubElement(rss, "channel")
-    for tag, text in (("title", "NodeSeek"), ("link", "https://www.nodeseek.com"), ("description", "NodeSeek, last day")):
-        ET.SubElement(channel, tag).text = text
-    for guid, p in sorted(chosen, key=lambda kp: parsedate_to_datetime(kp[1]["date"]), reverse=True):
-        item = ET.SubElement(channel, "item")
-        for tag, text in (("title", p["title"]), ("link", p["link"]), ("author", p["author"]), ("category", p["section"]),
-                          ("pubDate", p["date"]), ("description", f"[NodeSeek 版块: {SECTIONS[p['section']]}] {p['text']}")):
-            ET.SubElement(item, tag).text = text
-        ET.SubElement(item, "guid", isPermaLink="false").text = guid
-    write(FEED, '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(rss, encoding="unicode"))
+    save(FEED, dict(chosen))
+    save(ALL, {k: p for k, p in posts.items() if p["section"] not in PRIVATE})
     if "-v" in sys.argv:
         print(f"{len(posts)} posts kept, {len(chosen)} passed to Horizon")
         for _, p in sorted(posts.items(), reverse=True):

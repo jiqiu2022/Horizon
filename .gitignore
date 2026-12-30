@@ -41,6 +41,7 @@ data/config.json
 data/seen.json
 data/summaries/*.md
 data/html/
+data/forum/
 data/subscribers.json
 data/mcp.secrets.json
 data/mcp-secrets.json
