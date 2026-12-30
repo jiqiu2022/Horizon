@@ -943,7 +943,15 @@ def test_issue_archive_and_forum_page_link_to_each_other(forum_site):
     for name in ("index.html", "archive.html"):
         assert read(name).find("a", href="forum-2026-12-29.html")
     links = [a["href"] for a in read("forum.html").select(".actions a")]
-    assert "archive.html" in links and all((forum_site / link).exists() for link in links)
+    assert links == ["horizon-2026-12-29-zh.html", "archive.html"] and all((forum_site / link).exists() for link in links)
+
+
+def test_forum_page_of_a_day_without_an_issue(forum_site):
+    for path in Path("data/summaries").iterdir():
+        os.utime(path, (0, 0))  # the briefing of an earlier day
+    forum_page.main()
+    page = BeautifulSoup((forum_site / "forum.html").read_text(encoding="utf-8"), "html.parser")
+    assert [a["href"] for a in page.select(".actions a")] == ["archive.html"]
 
 
 def test_issue_without_a_forum_page_has_no_link_to_it(forum_site):

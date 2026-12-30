@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from forum import APART, CATEGORIES  # next to this file, like make_html.py
-from make_html import NO_EMAIL, REPO, head, long_date, write
+from make_html import NO_EMAIL, REPO, SHANGHAI, head, long_date, write
 
 OPEN = 6  # single posts shown per category before a click
 HOTTEST = 8
@@ -111,14 +111,21 @@ def build(day: dict, daily: str | None = None) -> str:
 """
 
 
+def issue(day: str, out: Path) -> str | None:
+    """The page of the daily issue of that day, which may be about to be made: briefings are named by UTC date."""
+    made = {path.name for path in out.glob(f"horizon-{day}-*.html")}
+    for path in Path("data/summaries").glob("horizon-*-*.md"):
+        if f"{datetime.fromtimestamp(path.stat().st_mtime, SHANGHAI):%Y-%m-%d}" == day:
+            made.add(f"horizon-{day}-{path.stem.rsplit('-', 1)[1]}.html")
+    return max(made, default=None)  # Chinese (zh) before English (en)
+
+
 def main() -> None:
     args = sys.argv[1:]
     out = Path(args[1]) if len(args) > 1 else Path("data/html")
     source = Path(args[0]) if args else max(Path("data/forum").glob("????-??-??.json"))
-    daily = f"horizon-{source.stem}-zh"
-    known = (out / f"{daily}.html").exists() or Path(f"data/summaries/{daily}.md").exists()
-    page = build(json.loads(source.read_text(encoding="utf-8")), f"{daily}.html" if known else None)
     out.mkdir(parents=True, exist_ok=True)
+    page = build(json.loads(source.read_text(encoding="utf-8")), issue(source.stem, out))
     names = [f"forum-{source.stem}.html"] + ([] if args else ["forum.html"])
     for name in names:
         write(out / name, page)
