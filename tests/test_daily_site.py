@@ -831,22 +831,24 @@ def test_forum_posts_are_read_from_the_feeds(tmp_path):
     assert (second["site"], second["text"], second["replies"]) == ("NodeSeek", "年付 9 刀", None)
 
 
-def forum_post(title: str, about: str, category: str, value: int = 2, replies: int | None = 0) -> dict:
-    return {"site": "Linux.do", "section": "搞七捻三", "title": title, "url": f"https://linux.do/t/topic/{title}", "text": title,
+def forum_post(title: str, about: str, category: str, value: int = 2, replies: int | None = 0, site: str = "Linux.do") -> dict:
+    return {"site": site, "section": "搞七捻三", "title": title, "url": f"https://linux.do/t/topic/{title}", "text": title,
             "time": "2026-12-29T02:00:00+00:00", "replies": replies, "answer": {"about": about, "category": category, "value": value}}
 
 
 class ForumAI:
     """Answers like the model, from what each post says about itself. `fail` names the steps that go wrong."""
 
-    def __init__(self, posts: list[dict], fail: tuple = (), same: tuple = (), empty: tuple = ()):
+    def __init__(self, posts: list[dict], fail: tuple = (), same: tuple = (), again: tuple = (), empty: tuple = (), most: int = 99):
         self.config = AIConfig(provider="openai", model="m", api_key_env="K")
-        self.posts, self.fail, self.same, self.empty, self.asked, self.told = posts, fail, same, empty, set(), {}
+        self.posts, self.fail, self.same, self.again, self.empty, self.most = posts, fail, same, again, empty, most
+        self.asked, self.told = set(), {}
 
     async def complete(self, system: str, user: str, **_) -> str:
-        step = next(name for name in ("LABEL", "FIND", "MERGE", "ASSIGN", "CHECK", "CHOOSE", "WRITE") if getattr(forum, name) == system)
+        step = next((name for name in ("LABEL", "FIND", "MERGE", "ASSIGN", "CHECK", "TWICE", "WRITE") if getattr(forum, name) == system), "CHOOSE")
+        assert step != "CHOOSE" or system in map(forum.choose_prompt, forum.FORUMS)
         self.asked.add(step)
-        self.told[step] = user
+        self.told[step] = self.told.get(step, "") + user
         if step in self.fail:
             return "sorry"
         about = lambda post: post["answer"]["about"]
@@ -866,8 +868,10 @@ class ForumAI:
         elif step == "CHOOSE":  # everything, with those in `same` as one entry, and some numbers that do not exist
             together = [int(n) for n, text in numbered if any(name in text for name in self.same)]
             alone = [[int(n)] for n, _ in numbered if int(n) not in together]
-            answer = {"entries": [{"name": "一件事", "category": "ai-news", "parts": group + [999]} for group in [together, *alone] if group]
+            answer = {"entries": [{"name": "一件事", "category": "ai-news", "parts": group + [999]} for group in ([together] * bool(together) + alone)[:self.most]]
                       + [{"name": "又一次", "category": "ai-news", "parts": [1]}, {"name": "没有的分类", "category": "life", "parts": [2]}]}
+        elif step == "TWICE":
+            answer = {"topics": [{"name": "两件事", "parts": [*self.again, 999]}]}
         else:
             answer = {"title": f"{about(shown[0])}的消息", "summary": "写好了。", "keep": [post["id"] for post in shown],
                       "useful": about(shown[0]) not in self.empty}
@@ -903,6 +907,40 @@ def test_the_editor_puts_topics_and_posts_together(forum_day):
     assert [topic["posts"] for topic in topics] == [[1, 5, 2], [4, 3]] and topics[0]["category"] == "ai-news"
 
 
+def test_each_forum_has_its_own_part(forum_day, monkeypatch):
+    server = [forum_post(f"{name} 测评", f"{name} 套餐", "vps", 2, None, "NodeSeek") for name in ("甲", "乙", "丙")]
+    posts = [forum_post("Codex 又重置了", "Codex 重置", "ai-news"), forum_post("重置了", "Codex 重置", "ai-news", site="NodeSeek"),
+             forum_post("甲家怎么样", "甲 套餐", "vps"), *server]
+    monkeypatch.setitem(forum.FORUMS, "NodeSeek", ("", 2, (), "Servers."))
+    ai = ForumAI(posts)
+    topics = asyncio.run(forum.sort_posts(ai, posts, say=lambda _: None))["topics"]
+    assert {name: len([topic for topic in topics if topic["forum"] == name]) for name in forum.FORUMS} == {"Linux.do": 1, "NodeSeek": 2}
+    assert ai.told["CHOOSE"].count("Codex 重置") == ai.told["CHOOSE"].count("甲 套餐") == 1  # what both forums have is shown to one editor
+
+
+def test_entries_that_still_repeat_become_one(forum_day):
+    entry = lambda part, category, name: {"name": name, "category": category, "forum": part, "parts": [name]}
+    entries = [entry("Linux.do", "ai-news", "甲"), entry("Linux.do", "vps", "乙"), entry("NodeSeek", "vps", "丙")]
+    joined = asyncio.run(forum.join_repeated(forum.Desk(ForumAI([], again=(2, 3))), entries))
+    assert [(one["name"], one["forum"], one["parts"]) for one in joined] == [("甲", "Linux.do", ["甲"]), ("两件事", "NodeSeek", ["乙", "丙"])]
+
+
+@pytest.mark.parametrize("many", [True, False])
+def test_too_few_entries_from_many_candidates_are_not_accepted(many):
+    found = [{"title": f"第 {n} 件", "summary": "", "category": "vps", "sites": {"NodeSeek"}, "posts": [n], "replies": 0}
+             for n in range(forum.ENOUGH if many else forum.ENOUGH - 1)]
+    lazy, judge = ForumAI([], most=2), ForumAI([], most=10)
+    entries = asyncio.run(forum.choose_part(forum.Desk(ForumAI([]), judge, lazy), "NodeSeek", found, []))
+    assert len(entries) == (10 if many else 2) and judge.asked == ({"CHOOSE"} if many else set())
+
+
+@pytest.mark.parametrize(("sites", "category", "part"), [
+    ({"NodeSeek"}, "ai-deal", "NodeSeek"), ({"Linux.do"}, "vps", "Linux.do"),
+    ({"Linux.do", "NodeSeek"}, "ai-deal", "Linux.do"), ({"Linux.do", "NodeSeek"}, "vps", "NodeSeek"), ({"Linux.do", "NodeSeek"}, "server", "NodeSeek")])
+def test_what_both_forums_have_goes_where_readers_look_for_it(sites, category, part):
+    assert forum.home(sites, category) == part
+
+
 def test_an_entry_with_nothing_in_it_is_dropped(forum_day):
     assert set(chosen(forum_day[1](empty=("某额度",)))) == {"Codex 重置的消息", "微信云备份的消息"}
 
@@ -911,7 +949,7 @@ def test_the_editor_knows_the_last_digest(forum_day):
     posts, _ = forum_day
     usual, editor = ForumAI(posts), ForumAI(posts)
     asyncio.run(forum.sort_posts(usual, posts, say=lambda _: None, editor=editor, before=[{"title": "昨天的事", "summary": "说过了"}]))
-    assert editor.asked == {"CHOOSE"} and "CHOOSE" not in usual.asked
+    assert editor.asked == {"CHOOSE", "TWICE"} and not editor.asked & usual.asked
     assert "# The last digest\n\n- 昨天的事: 说过了\n\n# Candidates" in editor.told["CHOOSE"]
 
 
@@ -945,11 +983,11 @@ def test_without_the_ai_there_is_no_overview(forum_day):
 def test_other_models_judge_and_edit_while_they_answer(forum_day, fails):
     posts, _ = forum_day
     theirs, said = {"MERGE", "CHECK", "WRITE"}, []
-    usual, judge, editor = ForumAI(posts), ForumAI(posts, fail=tuple(theirs) if fails else ()), ForumAI(posts, fail=("CHOOSE",) if fails else ())
+    usual, judge, editor = ForumAI(posts), ForumAI(posts, fail=tuple(theirs) if fails else ()), ForumAI(posts, fail=("CHOOSE", "TWICE") if fails else ())
     day = asyncio.run(forum.sort_posts(usual, posts, say=said.append, judge=judge, editor=editor))
-    assert len(day["topics"]) == 3 and editor.asked == {"CHOOSE"}
-    assert judge.asked == theirs | ({"CHOOSE"} if fails else set())  # the judge stands in for the editor
-    assert usual.asked & (theirs | {"CHOOSE"}) == (theirs if fails else set())
+    assert len(day["topics"]) == 3 and editor.asked == {"CHOOSE", "TWICE"}
+    assert judge.asked == theirs | (editor.asked if fails else set())  # the judge stands in for the editor
+    assert usual.asked & (theirs | editor.asked) == (theirs if fails else set())
     assert ("another model did it" in said[-1]) is fails
 
 
@@ -995,6 +1033,7 @@ def test_requests_with_different_settings_do_not_mix():
 
 def test_what_is_shown_and_what_is_skipped_do_not_overlap():
     assert not forum.CATEGORIES.keys() & forum.SKIPPED.keys() and forum.APART < forum.SKIPPED.keys()
+    assert forum.HOSTING < forum.CATEGORIES.keys() and all(set(first) <= forum.CATEGORIES.keys() for _, _, first, _ in forum.FORUMS.values())
 
 
 @pytest.fixture
@@ -1016,12 +1055,26 @@ def test_forum_page_shows_only_what_was_chosen(forum_site):
     page = BeautifulSoup(text, "html.parser")
     assert text == (forum_site / "forum-2026-12-29.html").read_text(encoding="utf-8")
     assert "10 个帖子里选出 3 条" in page.header.get_text() and "降薪" not in text
-    assert [h2.get_text() for h2 in page.select("h2")] == ["AI 动态"] and len(page.select("article")) == 3
-    first = next(article for article in page.select("article") if article.h3.get_text() == "Codex 重置的消息")
-    assert first.h3.a["href"].endswith("Codex 又重置了") and first.select_one(".from").get_text() == "Linux.do 40 回复"
+    assert [h2.contents[0] for h2 in page.select("h2")] == ["Linux.do"] and [h3.get_text() for h3 in page.select("h3")] == ["AI 动态"]
+    assert len(page.select("article")) == 3
+    first = next(article for article in page.select("article") if article.h4.get_text() == "Codex 重置的消息")
+    assert first.h4.a["href"].endswith("Codex 又重置了") and first.select_one(".from").get_text() == "Linux.do 40 回复"
     assert [a.get_text() for a in first.select(".posts a")] == ["明天还重置吗"] and "另外 1 个" in first.summary.get_text()
     assert not page.find("script") and not page.find(onclick=True)
     assert all(page.find(id=a["href"][1:]) for a in page.select("nav a"))
+
+
+def test_forum_page_has_a_part_for_each_forum(forum_site):
+    path = Path("data/forum/2026-12-29.json")
+    day = json.loads(path.read_text(encoding="utf-8"))
+    for topic, (part, category) in zip(day["topics"], [("NodeSeek", "security"), ("Linux.do", "security"), ("NodeSeek", "vps")]):
+        topic |= {"forum": part, "category": category}
+    path.write_text(json.dumps(day), encoding="utf-8")
+    forum_page.main()
+    page = BeautifulSoup((forum_site / "forum.html").read_text(encoding="utf-8"), "html.parser")
+    assert [[part.h2.contents[0], *(h3.get_text() for h3 in part.select("h3"))] for part in page.select(".forum")] == [["Linux.do", "安全"], ["NodeSeek", "线路与机器", "安全"]]
+    ids = [tag["id"] for tag in page.find_all(id=True)]
+    assert len(ids) == len(set(ids)) and {a["href"][1:] for a in page.select("nav a")} == set(ids)
 
 
 def test_forum_page_lists_only_some_of_many_posts():

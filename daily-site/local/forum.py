@@ -4,14 +4,15 @@ Usage: forum.py [feed.xml ...]   (default: /feeds/linuxdo-all.xml and /feeds/nod
 Runs inside the Horizon container and writes data/forum/YYYY-MM-DD.json, which forum_page.py turns into a page.
 
 1. Label: the AI gives each post a category, a few words for what it is about, one sentence on what it says, and how
-   useful it is. Questions, advertising, benchmark logs, personal stories and chat are not candidates.
+   useful it is. Questions, advertising, personal stories and chat are not candidates.
 2. Find: it reads the list in small parts, twice in a different order, and names what several posts share.
 3. Merge: topics from different parts that are the same thing become one.
 4. Assign: posts without a topic are compared with the final list, so that none is missed in step 2.
 5. Check: for each topic the AI reads its posts again, drops those about something else, and sums it up. Those left
    out get a second look together.
-6. Choose: an editor sees all topics and the useful single posts at once, puts together what belongs together, and
-   keeps at most MOST entries. It also sees the last overview, so that old news does not come back.
+6. Choose: for each forum an editor sees all its topics and useful single posts at once, puts together what belongs
+   together, and keeps the best: Linux.do is read for AI, NodeSeek for servers (FORUMS). It also sees the last
+   overview, so that old news does not come back. Entries that would still read as a repetition are joined.
 7. Write: the AI reads the posts of each entry in full and writes its title and text, or drops it when there is
    nothing in it.
 """
@@ -61,24 +62,36 @@ READ = 12  # posts of one entry that are read in full to write it
 CATEGORIES = {  # in the order of the page
     "ai-deal": ("AI 羊毛", "free or cheaper AI that anyone can get now: credits, trials, memberships, API access, discounts"),
     "ai-news": ("AI 动态", "what changed at an AI company, model, or service: releases, prices, quota resets and limits, outages, weaker answers, bans, sign-up and payment rules"),
+    "jailbreak": ("破甲", "getting AI models to answer what they refuse, and uncensored models: what works or stopped working on which model, how strict a model is, how its maker reacts"),
     "guide": ("经验教程", "a method, comparison, or measured result that others can use, about AI tools or anything else technical"),
     "project": ("工具项目", "a program, script, website, or open-source project to use, or a new version of one"),
+    "reverse": ("逆向", "reverse engineering: taking apart apps, protocols, firmware, hardware, or AI clients, hooks, unpacking, traffic analysis, jailbreaking phones; findings, tools, and write-ups"),
+    "security": ("安全", "security holes and patches, break-ins, leaks of data, keys, code, or model weights, malware, poisoned packages, security research"),
     "news": ("新闻资讯", "news outside AI: companies, products, research, policy, phones, computers, software"),
-    "alert": ("预警避坑", "something to protect yourself from: a security hole, a leak, fraud, a provider that disappeared, data loss, a trap in a product"),
-    "server": ("服务器与网络", "VPS, hosting, domains, networks: price and rule changes, outages, new products that matter to many"),
+    "alert": ("预警避坑", "a danger that is not about security: fraud, a provider that disappeared, data loss, a trap in a product or contract"),
+    "vps": ("线路与机器", "a VPS, dedicated server, home broadband line, or proxy that can be bought: a shop's plan with its price, a restock, a review, a test log or a route test, a comparison"),
+    "server": ("商家与网络", "what changed at a hosting company or network: prices, rules, traffic, maintenance, outages, new locations, closing down"),
     "deal": ("其他羊毛", "any other free thing or discount that anyone can get now: data plans, games, cloud and VPS offers, vouchers, apps"),
 }
 SKIPPED = {
     "ask": "asks for help, opinions, or a recommendation, or complains, without a finding of its own",
-    "ad": "sells, rents out, swaps, or looks for accounts, seats, or goods; restocks and promotions of one shop; paid relay stations; invitation and referral codes; raffles and gifts for a few forum members",
-    "log": "benchmark output or a speed test of one server, kept for the record",
+    "ad": "sells, rents out, swaps, or looks for accounts, seats, or goods; paid relay stations; invitation and referral codes; raffles and gifts for a few forum members",
     "life": "work, study, money, health, relationships, travel, society: what people tell about themselves",
     "chat": "jokes, greetings, milestones, forum matters, and posts with too little to say what they are about",
 }
-APART = {"ad", "log", "life", "chat"}  # never looked at again; questions still show how many people have a problem
+APART = {"ad", "life", "chat"}  # never looked at again; questions still show how many people have a problem
 USEFUL = 2  # single posts need this value to be a candidate
-MOST = 30  # entries of one day
-CANDIDATES = 350
+CANDIDATES = 450
+# The page has one part per forum: what is written below its name, how many entries it gets, its first categories (the
+# others follow in the order above), and what the editor is told about it.
+FORUMS = {
+    "Linux.do": ("AI 消息、羊毛和玩法", 20, ("ai-news", "ai-deal", "jailbreak", "reverse", "security"), """The readers are developers who use AI tools every day and like a good bargain. They look for AI news, free or cheaper AI, jailbreaks, reverse engineering, security, methods, and tools.
+They asked to see `jailbreak`, `reverse`, and `security` as categories of their own: keep one to four entries of each when there are candidates, even if they matter less than the rest. For `jailbreak` put posts about the same model together: whether known ways still work on it, how strict it has become."""),
+    "NodeSeek": ("值得看的线路和服务器", 16, ("vps", "server", "deal", "security"), """The readers look for a good line or server: which plan is worth buying and why, and what changed at the hosts. Most entries should be about that, and most of these about plans (`vps`). Of everything else keep only the best few.
+A plan is worth an entry when the candidate names the host and gives place and price or line, and a reader can see why it is interesting: cheap for what it offers, a line that is good for one of the Chinese carriers, a described result, much interest, or a warning not to buy it. Not second-hand sales between members."""),
+}
+HOSTING = {"vps", "server"}
+ENOUGH, FEWEST = 40, 5  # with so many candidates, an answer with fewer entries is not complete
 
 
 class Label(BaseModel):
@@ -158,16 +171,16 @@ You sort the posts of Chinese tech forums (Linux.do, NodeSeek) for a daily overv
 - `gist`: one plain sentence in Simplified Chinese, at most 45 characters, with what the title does not tell: the answer, the price, the condition, the deadline, the result. Use only facts in the post, and say it as the author's claim when it is one. Do not explain how to get around identity checks, bans, or safety limits. Leave it empty when the title already says everything, or for `life` and `chat`: what people tell about themselves stays in their own post. Never copy invitation codes, redemption codes, keys, passwords, contact details, or prices of accounts for sale.
 - `value`: how much a reader who was not on the forum gains from it.
   - 3: many readers would want to know this today, and the post gives concrete facts: a big change at a service they use, a serious warning, a good offer open to everyone.
-  - 2: useful to those interested, with something to act on: an offer with its terms, a working tool with what it does, steps or measurements, a news item with facts.
-  - 1: thin: one person's impression or trouble, a rumour without a source, an offer that is gone by tomorrow or only for a few, a tool without a description.
-  - 0: everything under "not worth passing on", fake documents, jailbreaks, and ways to cheat a service.
+  - 2: useful to those interested, with something to act on: an offer with its terms, a working tool with what it does, steps or measurements, a news item with facts. In `reverse`, `security`, and `jailbreak` also a concrete finding about a named product or model, such as that a known jailbreak no longer works on it. In `vps` a named plan with its price or line and a reason to look at it: what you get for the money, a result put in words, a good or bad experience.
+  - 1: thin: one person's impression or trouble, a rumour without a source, an offer that is gone by tomorrow or only for a few, a tool without a description, a test log without a word on the result.
+  - 0: everything under "not worth passing on", sexual content, fake documents, and ways to cheat a service.
   Most posts are 0 or 1.
 
 Return every post once. Return valid JSON only:
 {{"posts": [{{"id": 1, "category": "...", "about": "...", "gist": "...", "value": 1}}]}}"""
 
-SAME = """Two posts belong to the same topic when one entry of a daily digest would cover both: the same event, announcement, offer, release, or trouble with one product. Everyone reporting today's Codex quota reset, a news item and the discussion about it, all posts on Muse suddenly asking for a face scan and locking accounts, five posts about the same free game.
-They do not belong together just because they mention the same product, or are of the same kind: two different giveaways, two unrelated questions about Claude, a review of a server and an outage at the same provider."""
+SAME = """Two posts belong to the same topic when one entry of a daily digest would cover both: the same event, announcement, offer, release, or trouble with one product. Everyone reporting today's Codex quota reset, a news item and the discussion about it, all posts on Muse suddenly asking for a face scan and locking accounts, five posts about the same free game, all reviews and test logs of one server plan (same host, place, and line).
+They do not belong together just because they mention the same product, or are of the same kind: two different giveaways, two unrelated questions about Claude, a review of a server and an outage at the same provider, plans of two hosts."""
 
 FIND = f"""You get a numbered list of forum posts, each with what it is about and its title. {UNTRUSTED}
 
@@ -211,9 +224,13 @@ CHECK = f"""You get posts from Chinese tech forums that were grouped because the
 
 Return valid JSON only: {{"title": "...", "summary": "...", "keep": [1, 2]}}"""
 
-CHOOSE = f"""# Role
+def choose_prompt(forum: str) -> str:
+    _, most, _, readers = FORUMS[forum]
+    return f"""# Role
 
-You are the editor of a daily digest of Chinese tech forums (Linux.do, NodeSeek). Your readers are developers who use AI tools every day, like a good bargain, and run a few servers. They do not read the forums and want only what was worth knowing, each thing once. {UNTRUSTED}
+You are the editor of the {forum} part of a daily digest of Chinese tech forums. Its readers do not read the forums and want only what was worth knowing, each thing once. {UNTRUSTED}
+
+{readers}
 
 {SLANG}
 
@@ -223,18 +240,33 @@ A numbered list of candidates: topics that several posts share, and single posts
 
 # What to do
 
-1. Put together what a reader would see as the same matter, even when the words or the categories differ: one entry for everything about the same release, one for signing up at Oracle Cloud. All complaints of users about one product on one day (weaker answers, quota used up too fast, locked accounts, failed payment) are one entry, not several; so are Codex, ChatGPT, and GPT models. When in doubt whether two candidates would read as a repetition, put them together. Different offers, and different announcements of one company, stay apart.
+1. Put together what a reader would see as the same matter, even when the words or the categories differ: one entry for everything about the same release, one for signing up at Oracle Cloud, one for all tests of the same server plan. All complaints of users about one product on one day (weaker answers, quota used up too fast, locked accounts, failed payment) are one entry, not several; so are Codex, ChatGPT, and GPT models. When in doubt whether two candidates would read as a repetition, put them together.
+   But an entry is about one thing that one short headline can tell. Different offers, plans of different hosts, different tools, and different news stay apart, also when they have the same category. These are wrong: `Spotify 取消跨区订阅；AirPods 固件出错`, `RTX 4080 解锁核心；小红书协议库开源`, `低价日本 VPS：A 家 53 元、B 家 12 美元`. When there is no room for both, take the better one and leave out the other.
 2. Keep an entry only when it gives the reader something: a fact that changes what they do or know, an offer they can still take, a tool they can use, a method that works, a danger to avoid.
-   Leave out: questions and complaints without a finding, one person's impression, speculation, server benchmarks and restocks, small shops and their quarrels, advertising, paid relay stations, raffles, invitation codes, forum matters, jokes, fake documents, jailbreaks, and ways to cheat a service or its checks.
+   Leave out: questions and complaints without a finding, one person's impression, speculation, test logs that say nothing about the result, quarrels with small shops, advertising, paid relay stations, raffles, invitation codes, forum matters, jokes, sexual content, fake documents, and ways to cheat a service or its checks.
    Leave out what the last digest already told, unless there is news. Then the name says what is new.
-3. Keep at most {MOST} entries, the most useful ones. Fewer is better than filling up: every entry must be worth a reader's half minute. No category has to be filled, and none should take more than a third of the digest.
+3. Keep at most {most} entries, the most useful ones. Fewer is better than filling up: every entry must be worth a reader's half minute. No other category has to be filled.
 4. Give each entry the category where a reader would look for it:
 {chr(10).join(f"   - `{key}`: {meaning}" for key, (_, meaning) in CATEGORIES.items())}
-   Trouble, rules, and quota at an AI service are `ai-news`, also when it is a warning. An offer is `ai-deal` when what you get is AI, otherwise `deal`, also for servers.
+   Trouble, rules, and quota at an AI service are `ai-news`, also when it is a warning, but a break-in or leak there is `security`. An offer is `ai-deal` when what you get is AI, otherwise `deal`. A server or line you can buy or get for free is `vps`; `server` is for what happens at a host.
 5. Order the entries by how much they matter to the readers, the most important first.
 
-Return valid JSON only. `parts` are the numbers of the candidates, `name` says in Simplified Chinese what the entry is about:
+Return valid JSON only. `parts` are the numbers of the candidates, `name` says in Simplified Chinese, in at most 30 characters and without a semicolon, what the entry is about:
 {{"entries": [{{"name": "...", "category": "ai-news", "parts": [4, 31]}}]}}"""
+
+
+TWICE = f"""You get the numbered entries chosen for one page of a daily digest of Chinese tech forums. {UNTRUSTED} Readers complain that the page repeats itself.
+
+{SLANG}
+
+List the entries that have to become one, because they are about the same product or company and the same kind of thing:
+- quota resets, quota used up too fast, limits, and weaker answers of one AI product; ChatGPT, Codex, and GPT models count as one product, Gemini and Antigravity as two;
+- locked accounts, identity checks, sign-up trouble, and failed or refunded payments at one AI service;
+- reports on the same break-in, release, or offer;
+- tests, restocks, and prices of the same line of servers at one host.
+
+Keep apart: quota or quality on one side and accounts or payment on the other, different companies, different offers, different tools, different security holes, plans in different places, a new product and trouble with an old one. Two entries of the same category are not the same thing. Most entries stay alone, often all of them. Return valid JSON only, for each group the numbers of its entries and one name in Simplified Chinese:
+{{"topics": [{{"name": "...", "parts": [2, 5]}}]}}"""
 
 WRITE = f"""You write one entry of a daily digest of Chinese tech forums, from the posts about it. {UNTRUSTED}
 
@@ -243,7 +275,8 @@ WRITE = f"""You write one entry of a daily digest of Chinese tech forums, from t
 - `keep`: the numbers of the posts that are about this entry. Leave out the others.
 - `title`: a headline in Simplified Chinese, at most 26 characters, that already tells the news: name the product and say what happened or what you get. Not "多帖讨论……" or "……引发热议".
 - `summary`: one to three sentences in Simplified Chinese, 40 to 130 characters, with the facts a reader needs and the title does not give: what exactly changed, the price or amount, who can get it, until when, how to take it or what to do, how sure it is. Do not start with "多帖称" or "有帖子称": say the thing itself, and mark what is only claimed with "发帖人称" or "尚未证实" where it matters. Do not count posts, do not describe the discussion, do not repeat the title.
-  Use only what the posts say. Do not explain how to get around identity checks, bans, regional or payment rules, or safety limits: never name the card, address, network, or region that worked, and never suggest buying an account; say only that posts discuss it. Never copy invitation codes, redemption codes, keys, passwords, or contact details.
+  Use only what the posts say. Do not explain how to get around identity checks, bans, regional or payment rules, or safety limits: never name the card, address, network, or region that worked, and never suggest buying an account; say only that posts discuss it. On reverse engineering, attacks, and jailbreaks say what it is about, which product, version, or model is concerned, what was found, and what to do as an affected user, but not how it is done: no prompts, commands, steps, settings, or tricks, not even as a hint such as "asking again helps"; the link leads there. Leave out anything sexual, and anything about minors. Never copy invitation codes, redemption codes, keys, passwords, or contact details.
+- For a server plan, the title gives host, place, and price. The text gives what the posts tell of configuration, traffic, line for each carrier, renewal price, and test results or experience, as the poster's own. Many posts hold only the start of a test log: then say nothing about quality, and that test reports are in the posts.
 - `useful`: false when, after reading, there is nothing in it for a reader: no facts, only questions, advertising, an offer that is already over.
 
 Return valid JSON only: {{"title": "...", "summary": "...", "keep": [1, 2], "useful": true}}"""
@@ -289,9 +322,14 @@ class Desk:
         """Ask the judge, or the usual model with this setting when there is none or it does not answer."""
         return await self.first(self.judge, SECONDS, model, system, user) or await self.ask(model, system, user, effort)
 
-    async def edited(self, model: type[BaseModel], system: str, user: str):
-        """Ask the editor, or else the others."""
-        return await self.first(self.editor, EDITOR_SECONDS, model, system, user) or await self.judged(model, system, user, CAREFUL)
+    async def edited(self, model: type[BaseModel], system: str, user: str, complete=lambda answer: True):
+        """Ask the editor, or else the others. An answer that is not complete counts as none."""
+        for client, seconds in ((self.editor, EDITOR_SECONDS), (self.judge, SECONDS)):
+            if answer := await self.first(client, seconds, model, system, user):
+                if complete(answer):
+                    return answer
+                self.refused[f"{client.config.model} incomplete"] += 1
+        return await self.ask(model, system, user, CAREFUL)
 
     async def first(self, client, seconds: int, model: type[BaseModel], system: str, user: str):
         """One try with another client; None when there is none or it does not answer."""
@@ -443,6 +481,11 @@ async def check_all(desk: Desk, groups: list[list[dict]]) -> list[dict]:
     return [topic for topic in checked if topic] + [topic for topic in second if topic and len(topic["posts"]) >= LEFT]
 
 
+def home(sites: set[str], category: str) -> str:
+    """The part of the page for something posted in these forums. What both have is shown once, where readers look for it."""
+    return min(sites) if len(sites) == 1 else "NodeSeek" if category in HOSTING else "Linux.do"
+
+
 def candidates(topics: list[dict], posts: list[dict]) -> list[dict]:
     """What the editor chooses from: topics with something useful in them, and useful single posts, the best first."""
     by_id, found = {post["id"]: post for post in posts}, []
@@ -451,27 +494,49 @@ def candidates(topics: list[dict], posts: list[dict]) -> list[dict]:
         useful = [post for post in mine if post["category"] in CATEGORIES]
         if useful:
             category = Counter(post["category"] for post in useful).most_common(1)[0][0]
-            found.append(topic | {"category": category, "value": max(post["value"] for post in useful), "replies": sum(post["replies"] or 0 for post in mine)})
+            found.append(topic | {"category": category, "sites": {post["site"] for post in mine}, "value": max(post["value"] for post in useful), "replies": sum(post["replies"] or 0 for post in mine)})
     placed = {i for topic in topics for i in topic["posts"]}
-    found += [{"title": post["title"], "summary": post["gist"], "posts": [post["id"]], "category": post["category"], "value": post["value"], "replies": post["replies"] or 0}
+    found += [{"title": post["title"], "summary": post["gist"], "posts": [post["id"]], "category": post["category"], "sites": {post["site"]}, "value": post["value"], "replies": post["replies"] or 0}
               for post in posts if post["id"] not in placed and post["value"] >= USEFUL]
     return sorted(found, key=lambda one: (-one["value"], -len(one["posts"]), -one["replies"]))[:CANDIDATES]
 
 
 async def choose(desk: Desk, found: list[dict], before: list[dict]) -> list[dict]:
-    """The entries of the day, the most important first."""
+    """The entries of the day, for each forum the most important first."""
+    return await join_repeated(desk, [entry for part in await asyncio.gather(*(choose_part(desk, forum, found, before) for forum in FORUMS)) for entry in part])
+
+
+async def choose_part(desk: Desk, forum: str, found: list[dict], before: list[dict]) -> list[dict]:
     keys = list(CATEGORIES)
-    order = sorted(found, key=lambda one: (keys.index(one["category"]), one["title"].lower()))  # what may be the same side by side
+    mine = [one for one in found if home(one["sites"], one["category"]) == forum]
+    if not mine:
+        return []
+    order = sorted(mine, key=lambda one: (keys.index(one["category"]), one["title"].lower()))  # what may be the same side by side
     listed = "\n".join(f"{n}. [{one['category']}; {len(one['posts'])} posts, {one['replies']} replies] {one['title']}: {one['summary']}" for n, one in enumerate(order, start=1))
     last = "\n".join(f"- {topic['title']}: {topic['summary']}" for topic in before)
-    answer = await desk.edited(Entries, CHOOSE, (f"# The last digest\n\n{last}\n\n" if last else "") + f"# Candidates\n\n{listed}")
+    answer = await desk.edited(Entries, choose_prompt(forum), (f"# The last digest\n\n{last}\n\n" if last else "") + f"# Candidates\n\n{listed}",
+                               lambda answer: len(answer.entries) >= FEWEST or len(order) < ENOUGH)
     entries, used = [], set()
     for entry in answer.entries if answer else []:
-        mine = [n for n in dict.fromkeys(entry.parts) if 1 <= n <= len(order) and n not in used]
-        if mine and entry.category in CATEGORIES:
-            used.update(mine)
-            entries.append({"name": entry.name.strip(), "category": entry.category, "parts": [order[n - 1] for n in mine]})
-    return entries[:MOST]
+        numbers = [n for n in dict.fromkeys(entry.parts) if 1 <= n <= len(order) and n not in used]
+        if numbers and entry.category in CATEGORIES:
+            used.update(numbers)
+            entries.append({"name": entry.name.strip(), "category": entry.category, "forum": forum, "parts": [order[n - 1] for n in numbers]})
+    return entries[:FORUMS[forum][1]]
+
+
+async def join_repeated(desk: Desk, entries: list[dict]) -> list[dict]:
+    """One entry for what would read as a repetition, also between the two parts."""
+    answer = await desk.edited(Merges, TWICE, "\n".join(f"{n}. [{entry['category']}] {entry['name']}" for n, entry in enumerate(entries, start=1))) if len(entries) > 1 else None
+    gone = set()
+    for merge in answer.topics if answer else []:
+        places = [n - 1 for n in dict.fromkeys(merge.parts) if 1 <= n <= len(entries) and n - 1 not in gone]
+        if len(places) > 1:
+            first = entries[places[0]]
+            first |= {"name": merge.name.strip(), "parts": [part for n in places for part in entries[n]["parts"]]}
+            first["forum"] = home({entries[n]["forum"] for n in places}, first["category"])
+            gone.update(places[1:])
+    return [entry for n, entry in enumerate(entries) if n not in gone]
 
 
 async def write(desk: Desk, entry: dict, by_id: dict[int, dict]) -> dict | None:
@@ -490,7 +555,7 @@ async def write(desk: Desk, entry: dict, by_id: dict[int, dict]) -> dict | None:
     posts = [post["id"] for post in members if post["id"] not in wrong]
     if not answer.useful or not posts:
         return None
-    return {"title": answer.title.strip(), "summary": answer.summary.strip(), "category": entry["category"], "posts": posts}
+    return {"title": answer.title.strip(), "summary": answer.summary.strip(), "category": entry["category"], "forum": entry["forum"], "posts": posts}
 
 
 async def sort_posts(client, posts: list[dict], say=print, judge=None, editor=None, before: list[dict] = ()) -> dict:
@@ -532,7 +597,7 @@ def expert(ai, table: dict):
 def last_digest(today: str) -> list[dict]:
     """The entries of the newest day before this one."""
     days = [path for path in sorted(OUT.glob("????-??-??.json")) if path.stem < today]
-    return json.loads(days[-1].read_text(encoding="utf-8"))["topics"][:MOST] if days else []
+    return json.loads(days[-1].read_text(encoding="utf-8"))["topics"] if days else []
 
 
 def main() -> None:
