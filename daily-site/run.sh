@@ -41,7 +41,7 @@ else
     echo "WARNING: could not add Pillow to $image; this issue will have no pictures" >&2
 fi
 
-# The forum overview and the page of open-source projects are made at the same time as the issue, and can fail
+# The forum overview and the choice of open-source projects are made at the same time as the issue, and can fail
 # without harming it.
 extra() {
     timeout --signal=TERM --kill-after=30s 1200s \
@@ -68,23 +68,16 @@ timeout --signal=TERM --kill-after=60s 3600s \
         done
         exec $HORIZON_CMD "$@"' sh "$@" || code=$?
 
-forum_code=0
-wait "$forum" || forum_code=$?
+wait "$forum" || echo "WARNING: no forum overview today" >&2
 cat "$SITE/logs/forum.log"
-[ "$forum_code" = 0 ] || echo "WARNING: no forum overview today" >&2
-projects_code=1
 if [ -n "${projects:-}" ]; then
-    projects_code=0
-    wait "$projects" || projects_code=$?
+    wait "$projects" || echo "WARNING: no open-source projects today" >&2
     cat "$SITE/logs/projects.log"
-    [ "$projects_code" = 0 ] || echo "WARNING: no page of open-source projects today" >&2
 fi
 
 # Horizon saves briefings readable only by the container user; let the server user read them too.
-# After a good run, also update the website in data/html.
-docker compose run --rm -T -v "$SITE/local:/local:ro" -e RUN_CODE="$code" -e FORUM_CODE="$forum_code" -e PROJECTS_CODE="$projects_code" --entrypoint sh horizon -c '
+# Then put everything that was made today on the website in data/html; what failed is missing there and says so.
+docker compose run --rm -T -v "$SITE/local:/local:ro" --entrypoint sh horizon -c '
     chmod g+r data/summaries/*.md
-    [ "$FORUM_CODE" != 0 ] || .venv/bin/python /local/forum_page.py
-    [ "$PROJECTS_CODE" != 0 ] || .venv/bin/python /local/projects_page.py
-    [ "$RUN_CODE" != 0 ] || .venv/bin/python /local/make_html.py' </dev/null || echo "WARNING: could not make the HTML page" >&2
+    exec .venv/bin/python /local/board.py' </dev/null || echo "WARNING: could not make the HTML page" >&2
 exit "$code"

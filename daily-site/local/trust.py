@@ -9,7 +9,7 @@ install() adds two steps to Horizon's enrichment:
    name each of them and quote them, the quote and the name must really be on that page, and before a
    story is called confirmed by several, a second look drops those who are not independent.
 
-The label is a block at the end of each story, "label。explanation", which make_html.py shows as a tag.
+The label is a block at the end of each story, "label。explanation", which news_column.py shows as a tag.
 A story is never lost over this: when a check fails, it is published without a label.
 """
 import re

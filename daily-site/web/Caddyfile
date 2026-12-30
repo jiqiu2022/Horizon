@@ -15,6 +15,13 @@
 		X-Robots-Tag "noindex"
 		-Server
 	}
+	# Addresses from the time before everything was on one page
+	redir /latest.html /
+	redir /archive.html /
+	redir /forum.html /#linuxdo
+	redir /projects.html /#projects
+	@old path_regexp old ^/(horizon|forum|projects)-(\d{4}-\d\d-\d\d)(-[a-z]{2})?\.html$
+	redir @old /{re.old.2}.html
 	file_server {
 		hide *.tmp
 	}

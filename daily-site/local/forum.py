@@ -1,7 +1,7 @@
 """Pick what is worth knowing from every forum post of the last day, each thing once.
 
 Usage: forum.py [feed.xml ...]   (default: /feeds/linuxdo-all.xml and /feeds/nodeseek-all.xml)
-Runs inside the Horizon container and writes data/forum/YYYY-MM-DD.json, which forum_page.py turns into a page.
+Runs inside the Horizon container and writes data/forum/YYYY-MM-DD.json, which board.py puts on the page.
 
 1. Label: the AI gives each post a category, a few words for what it is about, one sentence on what it says, and how
    useful it is. Questions, advertising, personal stories and chat are not candidates.
