@@ -8,7 +8,8 @@
 
 | 内容 | 位置 |
 |---|---|
-| 收录 Linux.do 和 NodeSeek | `run.sh`、`collect_nodeseek.py` |
+| 收录 Linux.do 和 NodeSeek | `run.sh`、`collect_linuxdo.py`、`collect_nodeseek.py` |
+| 论坛汇总：一天的帖子全部分类，说同一件事的合成一条 | `local/forum.py`、`local/forum_page.py` |
 | 论坛帖子的评分和写作规则 | [`profiles/cn-forum/`](../profiles/cn-forum/) |
 | 日报网页、首页和往期列表 | `local/make_html.py` |
 | 只读的网页容器 | `web/` |
@@ -48,7 +49,7 @@ sudo chown 10001 .env data && chmod 640 .env
 docker compose build && daily-site/run.sh --hours 24
 ```
 
-成功后，网页在 `data/html/`：`index.html` 是最新一期，`archive.html` 是往期列表，`images/` 是配图。
+成功后，网页在 `data/html/`：`index.html` 是最新一期，`forum.html` 是最新的论坛汇总，`archive.html` 是往期列表，`images/` 是配图。
 
 `run.sh` 第一次运行时会在 Horizon 的镜像上加装处理图片用的 Pillow，以后镜像更新了才重装。装不上也照常出日报，只是没有配图。
 
@@ -61,7 +62,7 @@ docker compose build && daily-site/run.sh --hours 24
 0 23 * * * /path/to/Horizon/daily-site/daily.sh
 ```
 
-NodeSeek 的 RSS 只保留最新 20 帖，所以每 5 分钟收集一次，否则一天的帖子大多会漏掉。
+NodeSeek 的 RSS 只保留最新 20 帖，所以每 5 分钟收集一次，否则一天的帖子大多会漏掉。Linux.do 可以往回翻页，每天出日报前一次取完，大约 2 分钟。
 
 **4. 发布成网站**
 
@@ -95,6 +96,33 @@ news.example.com {
 Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文再写摘要。Linux.do 的转载帖如果带有原文链接，日报会直接链接到原文，帖子放在「讨论」里。有些网站不允许程序读取，这时只能依据来源给出的简介。
 
 一次运行大约 6 到 10 分钟、80 万到 125 万 token，看当天新闻多少。想少用一些，可以在 `data/config.json` 里调低 `fetch_top_stories`，或减少 `rss` 来源。
+
+## 论坛汇总怎么来的
+
+日报只从论坛里选几条，论坛汇总则收录过去 24 小时的全部帖子：Linux.do 所有版块，以及 NodeSeek 除「交易」和「拼车」以外的版块。它有自己的网页，从日报右上角的「论坛汇总」进入。
+
+1. **分类**：AI 给每个帖子选一个分类，并用一句话写出标题没说的内容，例如价格、条件、截止时间。
+2. **归并**：找出至少两个帖子在说的同一件事，合成一条。同一事件、同一个优惠、同一个故障才算，只是提到同一个产品不算。
+3. **复核**：AI 重读每一条里的帖子，去掉不相关的，再写标题和概要。
+
+| 分类 | 内容 |
+|---|---|
+| AI 羊毛 | 免费或打折的 AI 额度、会员、试用 |
+| 其他羊毛 | 流量套餐、游戏、服务器等优惠 |
+| 新闻资讯 | 公司、产品、研究和政策的消息 |
+| AI 账号与额度 | 额度重置、降智、封号、验证、付款 |
+| AI 模型与用法 | 模型和工具对比、用法、提示词 |
+| 项目与工具 | 作者自己做的或推荐的程序和网站 |
+| 教程经验 | 可以照着做的步骤和实测 |
+| 服务器与网络 | 测评、补货、故障、线路 |
+| 预警避坑 | 漏洞、诈骗、跑路、数据丢失 |
+| 其他技术与数码 | 编程、电脑、手机 |
+| 职场与生活、闲聊 | 只列标题和链接，不概括内容，也不归并，因为常涉及个人经历 |
+| 交易与推广 | 买卖、合租、广告，默认收起，也不归并 |
+
+邀请码、兑换码、密钥和联系方式不会出现在概要里。NodeSeek 的 RSS 没有回复数，所以它的帖子排在同类的中间位置。分类在 `local/forum.py` 的 `CATEGORIES` 里改，论坛黑话的对照表是同一个文件里的 `SLANG`。
+
+Linux.do 只取 `robots.txt` 允许的「最新帖子」列表，每页之间停 2.5 秒，也不打开单个帖子，所以概要依据的是首帖和标题，不含回复。NodeSeek 用它公开的 RSS。
 
 ## 可信度标注是什么意思
 
@@ -137,7 +165,8 @@ docker compose run --rm -T -v "$PWD/daily-site/local:/local:ro" --entrypoint .ve
 ## 出问题时看哪里
 
 - 每天的运行日志：`daily-site/logs/daily-日期.log`，保留 30 天。其中 `Read the full text of X of Y linked pages` 是读到原文的数量，`Credibility` 是各种标注的条数，`Pictures` 是有配图的条数。
-- NodeSeek 收集日志：`daily-site/logs/nodeseek.log`，没有内容就是正常。
+- 论坛汇总的日志也在里面，以 `Forum:` 开头。它和日报同时生成，失败时日报照常发布，当天的日报上就没有「论坛汇总」链接。
+- NodeSeek 收集日志：`daily-site/logs/nodeseek.log`，没有内容就是正常。`GAP` 表示那 5 分钟里新帖超过 20 个，漏掉了一部分。
 - 某天生成失败时，网站会停在上一期，不会显示半截内容。
 
 ## 维护
