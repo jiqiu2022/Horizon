@@ -113,6 +113,8 @@ Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文
 
 用 OpenCode Go 时，挑选交给 Kimi K3.2 Flash，合并、复核和写作交给 Muse Ember 1.1，其余用 `data/config.json` 里的模型。它们不可用，或用的是别家服务时，全部由配置里的模型完成。对应的设置是 `local/forum.py` 里的 `EDITORS` 和 `JUDGES`。
 
+论坛汇总也可以单独用 OpenAI，日报不受影响：在 `.env` 里加一行 `FORUM_OPENAI_API_KEY=你的密钥`，删掉这行就恢复原样。这时挑选交给 GPT-6.1 Terra，其余交给 GPT-6 Luna，按 2026 年 12 月的价格每次约 0.17 美元。OpenAI 出错，或 10 分钟还没做完时，当天的汇总改由上面的模型重做。
+
 | 分类 | 内容 |
 |---|---|
 | AI 羊毛 | 现在谁都能领的 AI 额度、会员、试用和折扣 |

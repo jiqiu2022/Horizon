@@ -47,11 +47,16 @@ QUICK, CAREFUL = {"thinking": {"type": "disabled"}}, {"reasoning_effort": "low"}
 # Who merges and checks, by the host of the model in config.json. Given the same 215 topics in five orders, Muse Ember
 # merged hardly any wrong ones (0 to 5 pairs), DeepSeek V4.1 Flash up to 33 and Hy4.1 flash up to 23. For sorting posts it
 # is no better and costs more. Elsewhere, and when it does not answer, the model in config.json does everything.
-JUDGES = {"opencode.ai": ("muse-ember-1.1", {"reasoning_effort": "minimal"})}
+JUDGES = {"opencode.ai": ("muse-ember-1.1", {"reasoning_effort": "minimal"}), "api.openai.com": ("gpt-6-luna", {"reasoning_effort": "low"})}
 # Who chooses the entries: one request a day that decides what the page is worth, so a better model that thinks.
 # From the same 340 candidates GLM-5.4, Qwen4 Max, and Muse Ember chose about as well, but Kimi K3.2 Flash left the fewest
-# repetitions, in 10 seconds and for a cent.
-EDITORS = {"opencode.ai": ("kimi-k3.2-flash", {"reasoning_effort": "low"})}
+# repetitions, in 10 seconds and for a cent. At OpenAI, GPT-6 Luna once left out a whole forum; GPT-6.1 Terra did not.
+EDITORS = {"opencode.ai": ("kimi-k3.2-flash", {"reasoning_effort": "low"}), "api.openai.com": ("gpt-6.1-terra", {"reasoning_effort": "low"})}
+# With a key under this name in .env the overview is made at OpenAI, and the issue still with the model in config.json,
+# which also makes the overview when OpenAI fails or needs longer than this.
+OPENAI = {"provider": "openai", "base_url": "https://api.openai.com/v1", "api_key_env": "FORUM_OPENAI_API_KEY",
+          "model": "gpt-6-luna", "extra_body": {"reasoning_effort": "none"}}
+OPENAI_SECONDS = 600
 LABEL_CHARS, CHECK_CHARS, WRITE_CHARS = 500, 300, 1500
 MAX_TOKENS, QUICK_TOKENS, SECONDS = 16000, 6000, 120  # per request; a sorted batch needs 3000 at most, so more is a runaway answer
 EDITOR_SECONDS = 300
@@ -313,7 +318,9 @@ class Desk:
         self.failed, self.refused = 0, Counter()
 
     def thinking(self, effort: dict):
-        """The same client with another setting for how much the model thinks."""
+        """The same client with another setting for how much the model thinks, unless its own settings say that."""
+        if "reasoning_effort" in (self.client.config.extra_body or {}):
+            return self.client
         client = copy.copy(self.client)
         client.config = client.config.model_copy(update={"extra_body": (client.config.extra_body or {}) | effort or None})
         return client
@@ -588,10 +595,41 @@ async def sort_posts(client, posts: list[dict], say=print, judge=None, editor=No
     return {"posts": posts, "topics": topics}
 
 
+def host(ai) -> str | None:
+    return urlsplit(getattr(ai, "base_url", None) or "").hostname
+
+
 def expert(ai, table: dict):
-    """The settings of the model in this table for the host in config.json, or None when the usual one does the work."""
-    model, effort = table.get(urlsplit(getattr(ai, "base_url", None) or "").hostname, (None, None))
+    """The settings of the model in this table for the host of the usual one, or None when that does the work."""
+    model, effort = table.get(host(ai), (None, None))
     return ai.model_copy(update={"model": model, "extra_body": effort}) if model else None
+
+
+def connect(ai):
+    """A client for these settings, or None without any."""
+    from src.ai.client import create_ai_client
+    if ai is None:
+        return None
+    client = create_ai_client(ai)
+    if host(ai) == "api.openai.com":
+        # Horizon does not know these models yet and would have a request refused to find this out.
+        client._use_max_completion_tokens = True
+        client._supports_temperature = ai.extra_body == {"reasoning_effort": "none"}
+    return client
+
+
+def overview(usual, posts: list[dict], before: list[dict], say=print) -> dict:
+    """Sort the posts at OpenAI when there is a key for it, otherwise or when that fails with the usual settings."""
+    from src.models import AIConfig
+    choices = [(AIConfig(**OPENAI), OPENAI_SECONDS)] if os.getenv(OPENAI["api_key_env"], "").strip() else []
+    for ai, seconds in [*choices, (usual, None)]:
+        work = sort_posts(connect(ai), copy.deepcopy(posts), say, connect(expert(ai, JUDGES)), connect(expert(ai, EDITORS)), before)
+        try:
+            return asyncio.run(asyncio.wait_for(work, seconds))
+        except (Exception, SystemExit) as exc:
+            if ai is usual:
+                raise
+            say(f"WARNING: no overview from {host(ai)} ({type(exc).__name__}: {exc}), starting again with the model in config.json")
 
 
 def last_digest(today: str) -> list[dict]:
@@ -602,7 +640,6 @@ def last_digest(today: str) -> list[dict]:
 
 def main() -> None:
     from dotenv import load_dotenv
-    from src.ai.client import create_ai_client
     from src.ai.tokens import get_usage_snapshot
     from src.models import Config
     import horizon_go
@@ -615,11 +652,10 @@ def main() -> None:
     if not posts:
         raise SystemExit("Forum: no posts")
     now = datetime.now(SHANGHAI)
-    judge, editor = (ai and create_ai_client(ai) for ai in (expert(config.ai, JUDGES), expert(config.ai, EDITORS)))
-    result = asyncio.run(sort_posts(create_ai_client(config.ai), posts, judge=judge, editor=editor, before=last_digest(f"{now:%Y-%m-%d}")))
+    result = overview(config.ai, posts, last_digest(f"{now:%Y-%m-%d}"))
     usage = get_usage_snapshot()
     print(f"Forum: {usage.total_input_tokens + usage.total_output_tokens:,} tokens (in: {usage.total_input_tokens:,}, out: {usage.total_output_tokens:,})")
-    for post in posts:
+    for post in result["posts"]:
         del post["text"]  # the page does not need it
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"{now:%Y-%m-%d}.json"

@@ -999,6 +999,37 @@ def test_the_other_models_are_only_used_where_they_exist():
     assert forum.expert(AIConfig(provider="openai", model="m", api_key_env="K"), forum.JUDGES) is None
 
 
+@pytest.mark.parametrize("key, broken, hosts", [
+    ("", False, ["opencode.ai"]), ("k", False, ["api.openai.com"]), ("k", True, ["api.openai.com", "opencode.ai"])])
+def test_the_overview_can_be_made_at_openai(forum_day, monkeypatch, key, broken, hosts):
+    posts, said, asked = forum_day[0], [], []
+    monkeypatch.setenv("FORUM_OPENAI_API_KEY", key)
+    for number, post in enumerate(posts, start=1):  # ForumAI answers with these numbers
+        post["id"] = number
+
+    def connect(ai):
+        if forum.host(ai) not in asked:
+            asked.append(forum.host(ai))
+        return ForumAI(posts, fail=("LABEL",) if broken and forum.host(ai) == "api.openai.com" else ())
+
+    monkeypatch.setattr(forum, "connect", connect)
+    go = AIConfig(provider="openai", model="deepseek-v4.1-flash", api_key_env="K", base_url="https://opencode.ai/inference/go/openai/v1")
+    assert len(forum.overview(go, posts, [], said.append)["topics"]) == 3
+    assert asked == hosts and any("WARNING" in line for line in said) is broken
+    assert "category" not in posts[0]  # a second try starts from the posts as they were read
+
+
+def test_requests_to_openai_have_the_settings_its_models_accept(monkeypatch):
+    monkeypatch.setenv("FORUM_OPENAI_API_KEY", "k")
+    usual = AIConfig(**forum.OPENAI)
+    models = [forum.connect(ai) for ai in (usual, forum.expert(usual, forum.JUDGES), forum.expert(usual, forum.EDITORS))]
+    assert [(one.model, one.config.extra_body["reasoning_effort"], one._supports_temperature) for one in models] == [
+        ("gpt-6-luna", "none", True), ("gpt-6-luna", "low", False), ("gpt-6.1-terra", "low", False)]
+    assert all(one._use_max_completion_tokens and one.client.base_url.host == "api.openai.com" for one in models)
+    assert forum.Desk(models[0]).thinking(forum.QUICK).config.extra_body == {"reasoning_effort": "none"}  # not DeepSeek's setting
+    assert forum.connect(None) is None
+
+
 def test_a_topic_lost_in_a_wrong_merge_is_found_again(forum_day, monkeypatch):
     posts = [forum_post(f"{name} {n}", name, "news", 2, 9 - n) for name in ("微信云备份", "国补取消") for n in range(4)]
     for number, post in enumerate(posts, start=1):
