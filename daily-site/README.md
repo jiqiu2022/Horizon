@@ -9,11 +9,11 @@
 | 内容 | 位置 |
 |---|---|
 | 收录 Linux.do 和 NodeSeek | `run.sh`、`collect_linuxdo.py`、`collect_nodeseek.py` |
-| 论坛汇总：从一天的帖子里选出有用的，说同一件事的合成一条 | `local/forum.py`、`local/forum_page.py` |
-| 开源发现：顺着你在 GitHub 上关注和收藏的人找项目 | `collect_github.py`、`local/projects.py`、`local/projects_page.py` |
+| 论坛汇总：从一天的帖子里选出有用的，说同一件事的合成一条 | `local/forum.py` |
+| 开源发现：顺着你在 GitHub 上关注和收藏的人找项目 | `collect_github.py`、`local/projects.py` |
 | 收录微信公众号 | `collect_wechat.py`、`wechat.txt`、`local/wechat.py` |
 | 论坛帖子的评分和写作规则 | [`profiles/cn-forum/`](../profiles/cn-forum/) |
-| 日报网页、首页和往期列表 | `local/make_html.py` |
+| 网页：一天的内容全在一屏，见[网页](#网页) | `local/board.py`、`board.css`、`board.js`、`*_column.py` |
 | 只读的网页容器 | `web/` |
 | 支持 OpenCode Go | `local/horizon_go.py` |
 | 先读原文再写摘要，转载帖链接到原始出处 | `local/fulltext.py` |
@@ -51,7 +51,7 @@ sudo chown 10001 .env data && chmod 640 .env
 docker compose build && daily-site/run.sh --hours 24
 ```
 
-成功后，网页在 `data/html/`：`index.html` 是最新一期，`forum.html` 是最新的论坛汇总，`projects.html` 是最新的开源发现，`archive.html` 是往期列表，`images/` 是配图。
+成功后，网页在 `data/html/`：`index.html` 是最新一天，`2026-12-29.html` 这样的文件是每一天，`images/` 是配图。
 
 `run.sh` 第一次运行时会在 Horizon 的镜像上加装处理图片用的 Pillow，以后镜像更新了才重装。装不上也照常出日报，只是没有配图。
 
@@ -88,7 +88,24 @@ news.example.com {
 }
 ```
 
-`local/make_html.py` 开头的 `REPO` 是页脚里的源码链接，请改成你自己的仓库。网页默认不让搜索引擎收录，想被收录就去掉 `web/Caddyfile` 里的 `X-Robots-Tag` 和 `make_html.py` 里的 `robots` 标签。
+`local/board.py` 开头的 `REPO` 是「说明」里的源码链接，请改成你自己的仓库。网页默认不让搜索引擎收录，想被收录就去掉 `web/Caddyfile` 里的 `X-Robots-Tag` 和 `board.py` 里的 `robots` 标签。
+
+## 网页
+
+一天的新闻、Linux.do、NodeSeek 和开源项目都在同一个页面上，每个来源一栏，正文在中间。
+
+- **大屏**：全部标题同时可见，字号自动取能放下的最大值。屏幕太小放不下时，各栏单独滚动。平板是左右两栏，手机是一栏，正文在标题下面展开。
+- **天际线**：每条内容是顶上的一根柱子，高度是评分、帖数或星标，和标题前的数字一致。点柱子也能打开那一条。
+- **连续阅读**：正文按顺序接在一起，往下滚动时，对应的标题和柱子会亮起来。`J`、`K` 或上下键换一条，左右键换一栏。
+- **往期**：点日期旁边的「往期」选一天，页面样子不变。读过的标题会变淡，记录只存在自己的浏览器里。
+
+改了样式后，用下面的命令重新生成所有日期：
+
+```bash
+docker compose run --rm -T -v "$PWD/daily-site/local:/local:ro" --entrypoint .venv/bin/python horizon /local/board.py all
+```
+
+西文和数字用的是 [Archivo](https://github.com/Omnibus-Type/Archivo)（OFL 许可，见 `local/fonts/OFL.txt`），只留了常用字符，嵌在页面里。
 
 ## 新闻从哪里来
 
@@ -105,7 +122,7 @@ Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文
 
 ## 开源发现怎么来的
 
-「开源发现」每天从一百来个候选项目里选出最多 16 个，介绍各自能做什么、有什么条件和限制。它有自己的网页，从日报右上角进入。
+「开源发现」每天从一百来个候选项目里选出最多 16 个，介绍各自能做什么、有什么条件和限制。
 
 候选项目来自一个会自己扩大的圈子：
 
@@ -126,7 +143,7 @@ Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文
 - **Linux.do**，最多 20 条：AI 动态、AI 羊毛，以及破甲、逆向和安全。
 - **NodeSeek**，最多 16 条：值得买的线路和服务器，以及商家的变化。
 
-两边都在说的事只出现一次：和服务器有关的放 NodeSeek，其余放 Linux.do。读取的是 Linux.do 所有版块，以及 NodeSeek 除「交易」和「拼车」以外的版块。它有自己的网页，从日报右上角的「论坛汇总」进入。
+两边都在说的事只出现一次：和服务器有关的放 NodeSeek，其余放 Linux.do。读取的是 Linux.do 所有版块，以及 NodeSeek 除「交易」和「拼车」以外的版块。
 
 1. **筛选**：AI 给每个帖子选一个分类，写一句要点，再判断它对没逛论坛的人有没有用。闲聊、个人经历、广告、抽奖和邀请码到此为止。求助帖不会单独入选，但会用来看出有多少人遇到同一个问题。
 2. **归并**：找出多个帖子在说的同一件事，合成一条，再重读一遍，去掉不相关的。
@@ -186,22 +203,20 @@ Linux.do 只取 `robots.txt` 允许的「最新帖子」列表，每页之间停
 
 图片缩小后存在自己的服务器上，读者的浏览器不会访问来源网站，拍摄地点等隐藏信息也会去掉。每张图都写明来源并链接到原文。
 
-要撤下某张图，删掉 `data/html/images/` 里的文件，再重新生成那天的网页，图和图说会一起消失。日期换成那一期的：
+要撤下某张图，删掉 `data/html/images/` 里的文件，再重新生成那天的网页，图和图说会一起消失。日期换成那一天的：
 
 ```bash
-docker compose run --rm -T -v "$PWD/daily-site/local:/local:ro" --entrypoint .venv/bin/python horizon /local/make_html.py data/summaries/horizon-2026-12-29-zh.md
+docker compose run --rm -T -v "$PWD/daily-site/local:/local:ro" --entrypoint .venv/bin/python horizon /local/board.py 2026-12-29
 ```
-
-如果撤的是最新一期的图，去掉最后的文件名再运行一次，首页也会更新。
 
 ## 出问题时看哪里
 
 - 每天的运行日志：`daily-site/logs/daily-日期.log`，保留 30 天。其中 `Read the full text of X of Y linked pages` 是读到原文的数量，`Credibility` 是各种标注的条数，`Pictures` 是有配图的条数。
-- 论坛汇总的日志也在里面，以 `Forum:` 开头。它和日报同时生成，失败时日报照常发布，当天的日报上就没有「论坛汇总」链接。
+- 论坛汇总的日志也在里面，以 `Forum:` 开头。它和日报同时生成，失败时其他内容照常发布，那两栏会写明没有生成。
 - 开源发现的日志同样在里面，以 `Projects:` 开头。收集候选的日志是 `daily-site/logs/github.log`，每小时一行，写着圈子的人数和候选数。
 - 公众号的日志以 `WeChat:` 开头，会写明有几个读不了。
 - NodeSeek 收集日志：`daily-site/logs/nodeseek.log`，没有内容就是正常。`GAP` 表示那 5 分钟里新帖超过 20 个，漏掉了一部分。
-- 某天生成失败时，网站会停在上一期，不会显示半截内容。
+- 某一项生成失败时，页面上那一栏会写明没有生成，其他栏照常更新。全部失败时，网站停在上一天。
 
 ## 维护
 

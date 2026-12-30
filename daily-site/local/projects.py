@@ -1,7 +1,7 @@
 """Choose the GitHub projects worth a look today and say what each is good for.
 
 Usage: projects.py [github.json]   (default: /feeds/github.json, written by collect_github.py)
-Runs inside the Horizon container and writes data/projects/YYYY-MM-DD.json, which projects_page.py turns into a page.
+Runs inside the Horizon container and writes data/projects/YYYY-MM-DD.json, which board.py puts on the page.
 collect_github.py reads these files too: it takes the authors into its circle and does not offer a project twice.
 
 An editor sees all candidates in one list and chooses. Then the AI reads the README of each chosen project and

@@ -9,7 +9,7 @@ install() adds a last step to Horizon's enrichment. For each story:
 4. Save a copy in data/html/images, so that readers' browsers never contact the source.
 
 News outlets often show photos that belong to an agency, so from them only charts and screenshots are used.
-The choice is a block at the end of each story, "images/name.webp caption", which make_html.py turns into
+The choice is a block at the end of each story, "images/name.webp caption", which news_column.py turns into
 a picture with a link to its source. A story is never lost over this: when a step fails, it has no picture.
 """
 import asyncio
