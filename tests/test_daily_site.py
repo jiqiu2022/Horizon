@@ -1208,6 +1208,13 @@ def test_candidates_are_what_the_circle_points_to(circle):
     assert found[0]["by"] == {"ann": "follow", "bob": "follow", "friend": "friend"} and found[1]["author"] == "author"
 
 
+def test_a_star_on_ones_own_project_does_not_count(circle):
+    _, github, state = circle
+    hub.run(state, github, NOW)
+    state["repos"]["maker/tool"].update(by={"Maker": hub.day(NOW)}, threads=[], trending="", made="")
+    assert [one["name"] for one in hub.candidates(state, set(), NOW)] == ["author/new"]
+
+
 def test_projects_linked_in_the_forum_are_candidates(circle):
     folder, github, state = circle
     post = "<item><title>我写了个工具</title><link>https://linux.do/t/topic/1</link><description>https://github.com/poster/thing.git，和 https://github.com/topics/x https://github.com/no/such</description></item>"

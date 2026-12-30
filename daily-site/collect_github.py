@@ -276,7 +276,7 @@ def candidates(state: dict, shown: set[str], now: datetime) -> list[dict]:
     """The projects somebody pointed to in the last days, the best supported first."""
     since, found = day(now, -KEEP)[:19], []
     for key, repo in list(state["repos"].items()):
-        repo["by"] = {name: at for name, at in repo["by"].items() if at[:19] > since}
+        repo["by"] = {name: at for name, at in repo["by"].items() if at[:19] > since and name.lower() != repo["owner"].lower()}  # not one's own
         repo["threads"] = [thread for thread in repo["threads"] if thread["at"][:19] > since]
         author = state["people"].get(repo["owner"].lower())
         reasons = [WEIGHT[p["why"]] for name in repo["by"] if (p := state["people"].get(name.lower()))]
