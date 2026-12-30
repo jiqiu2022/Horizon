@@ -175,6 +175,16 @@
         "enabled": true,
         "category": "community",
         "profile": "cn-forum"
+      },
+      {
+        "name": "WeChat",
+        "url": "http://127.0.0.1:8765/wechat.xml",
+        "enabled": true,
+        "category": "wechat",
+        "profile": [
+          "tech-news",
+          "tech-blog"
+        ]
       }
     ],
     "telegram": {
@@ -214,6 +224,13 @@
         "limit": 10,
         "categories": [
           "community"
+        ]
+      },
+      "wechat": {
+        "name": "WeChat",
+        "limit": 8,
+        "categories": [
+          "wechat"
         ]
       }
     },

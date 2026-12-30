@@ -35,6 +35,7 @@ RETRY_AFTER = 5  # seconds; sites that are asked for several pages at once may r
 # Forums the feeds already cover, and sites that show programs nothing useful.
 SKIP = ("linux.do", "nodeseek.com", "news.ycombinator.com", "techmeme.com", "t.me", "x.com", "twitter.com",
         "youtube.com", "youtu.be", "reddit.com")
+WHOLE = ("linux.do", "nodeseek.com", "mp.weixin.qq.com")  # the feeds of these contain the whole text, however short
 
 extractor = TrafilaturaExtractor(TrafilaturaExtractorConfig())
 
@@ -104,10 +105,10 @@ async def read_page(url: str, client: httpx.AsyncClient) -> str | None:
 async def add_full_text(items: list[ContentItem], total_seconds: float = TOTAL_SECONDS) -> tuple[int, int]:
     """Returns how many pages were read, and how many were tried."""
     short = [i for i in items if i.profile != "cn-forum" and len(i.content or "") < ENOUGH]
-    for item in short:  # until its page is read; the feeds of these forums contain whole posts
-        if not on_site(str(item.url), ("linux.do", "nodeseek.com")):
+    for item in short:  # until its page is read
+        if not on_site(str(item.url), WHOLE):
             item.metadata["teaser_only"] = True
-    todo = [i for i in short if not on_site(str(i.url), SKIP)]
+    todo = [i for i in short if not on_site(str(i.url), SKIP + WHOLE)]
     limit = asyncio.Semaphore(AT_ONCE)
 
     async def fill(item: ContentItem) -> bool:

@@ -10,6 +10,8 @@
 |---|---|
 | 收录 Linux.do 和 NodeSeek | `run.sh`、`collect_linuxdo.py`、`collect_nodeseek.py` |
 | 论坛汇总：从一天的帖子里选出有用的，说同一件事的合成一条 | `local/forum.py`、`local/forum_page.py` |
+| 开源发现：顺着你在 GitHub 上关注和收藏的人找项目 | `collect_github.py`、`local/projects.py`、`local/projects_page.py` |
+| 收录微信公众号 | `collect_wechat.py`、`wechat.txt`、`local/wechat.py` |
 | 论坛帖子的评分和写作规则 | [`profiles/cn-forum/`](../profiles/cn-forum/) |
 | 日报网页、首页和往期列表 | `local/make_html.py` |
 | 只读的网页容器 | `web/` |
@@ -49,16 +51,17 @@ sudo chown 10001 .env data && chmod 640 .env
 docker compose build && daily-site/run.sh --hours 24
 ```
 
-成功后，网页在 `data/html/`：`index.html` 是最新一期，`forum.html` 是最新的论坛汇总，`archive.html` 是往期列表，`images/` 是配图。
+成功后，网页在 `data/html/`：`index.html` 是最新一期，`forum.html` 是最新的论坛汇总，`projects.html` 是最新的开源发现，`archive.html` 是往期列表，`images/` 是配图。
 
 `run.sh` 第一次运行时会在 Horizon 的镜像上加装处理图片用的 Pillow，以后镜像更新了才重装。装不上也照常出日报，只是没有配图。
 
 **3. 每天自动运行**
 
-把下面两行加进 `crontab -e`，路径换成你自己的。服务器时区是 UTC 时，23:00 就是上海时间 7:00。
+把下面三行加进 `crontab -e`，路径和 GitHub 用户名换成你自己的。不要「开源发现」就去掉第二行。服务器时区是 UTC 时，23:00 就是上海时间 7:00。
 
 ```
 */5 * * * * /usr/bin/python3 /path/to/Horizon/daily-site/collect_nodeseek.py >> /path/to/Horizon/daily-site/logs/nodeseek.log 2>&1
+7 * * * * /usr/bin/python3 /path/to/Horizon/daily-site/collect_github.py 你的GitHub用户名 >> /path/to/Horizon/daily-site/logs/github.log 2>&1
 0 23 * * * /path/to/Horizon/daily-site/daily.sh
 ```
 
@@ -92,10 +95,29 @@ news.example.com {
 - **综合**：Hacker News 热门前 200 条、The Register、Ars Technica、Solidot、Telegram 频道「在花」、Linux.do 前沿快讯。
 - **安全和开源**：The Hacker News、LWN.net、Phoronix。
 - **论坛**：Linux.do 热门帖、NodeSeek。
+- **微信公众号**：看雪学院、黑鸟、机器之心、腾讯技术工程等 36 个，名单在 `wechat.txt`，每天最多 8 条。
 
 Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文再写摘要。Linux.do 的转载帖如果带有原文链接，日报会直接链接到原文，帖子放在「讨论」里。有些网站不允许程序读取，这时只能依据来源给出的简介。
 
-日报一次运行大约 6 到 10 分钟、80 万到 125 万 token，看当天新闻多少。论坛汇总同时进行，另用约 90 万 token。想少用一些，可以在 `data/config.json` 里调低 `fetch_top_stories`，或减少 `rss` 来源。
+日报一次运行大约 6 到 10 分钟、80 万到 155 万 token，看当天新闻多少，其中公众号约 20 万。论坛汇总同时进行，另用约 90 万 token。想少用一些，可以在 `data/config.json` 里调低 `fetch_top_stories`，或减少 `rss` 来源。
+
+微信公众号没有 RSS，这里用的是 [Wechat2RSS](https://wechat2rss.xlab.app) 免费公开的 RSS。要增减公众号，改 `wechat.txt`：从[它的列表](https://wechat2rss.xlab.app/list/all)里复制名称和地址，一行一个。列表里没有的公众号可以[请它收录](https://github.com/ttttmr/Wechat2RSS/issues)。文章常常发布一天后才出现在那里，所以 `collect_wechat.py` 会记住读过哪些，晚到的也不会漏。日报只写摘要，并链接到公众号原文。
+
+## 开源发现怎么来的
+
+「开源发现」每天从一百来个候选项目里选出最多 16 个，介绍各自能做什么、有什么条件和限制。它有自己的网页，从日报右上角进入。
+
+候选项目来自一个会自己扩大的圈子：
+
+- **起点**：你在 GitHub 上关注的人，和你收藏过的项目的作者。
+- **扩大**：至少 3 个你关注的人都关注了某人，他就加入。项目登上页面后，作者也加入。
+- **缩小**：后来加入的人如果两个月都没有带来登上页面的项目，就退出，不再加入。
+
+圈里的人最近 4 天收藏的项目、两周内新发布的项目，加上 Linux.do 帖子里链接的项目和 [GitHub 热榜](https://github.com/mshibanami/GitHubTrendingRSS)，按「谁推荐的、有几个人推荐」排序。你已经收藏的和以前登过的不再出现。然后由 AI 从中挑选，读过项目说明再写介绍。它没有试用过项目，也没有检查代码。
+
+`collect_github.py` 每小时运行一次。GitHub 对没有登录的程序每小时只回答 60 次，所以每次只读一部分人，圈子有六百多人时，第一轮大约要 12 小时，之后每人每 1 到 3 天读一次。想快一些，可以在 crontab 里设置 `GITHUB_TOKEN`，用不带任何权限的 token 就够。名单和进度存在 `state/github.json`，不会公开；页面上会写出是谁收藏了某个项目，这在 GitHub 上本来就是公开的。
+
+每天大约用 5 万 token，用的模型和论坛汇总在 OpenCode Go 上的一样。
 
 ## 论坛汇总怎么来的
 
@@ -176,6 +198,8 @@ docker compose run --rm -T -v "$PWD/daily-site/local:/local:ro" --entrypoint .ve
 
 - 每天的运行日志：`daily-site/logs/daily-日期.log`，保留 30 天。其中 `Read the full text of X of Y linked pages` 是读到原文的数量，`Credibility` 是各种标注的条数，`Pictures` 是有配图的条数。
 - 论坛汇总的日志也在里面，以 `Forum:` 开头。它和日报同时生成，失败时日报照常发布，当天的日报上就没有「论坛汇总」链接。
+- 开源发现的日志同样在里面，以 `Projects:` 开头。收集候选的日志是 `daily-site/logs/github.log`，每小时一行，写着圈子的人数和候选数。
+- 公众号的日志以 `WeChat:` 开头，会写明有几个读不了。
 - NodeSeek 收集日志：`daily-site/logs/nodeseek.log`，没有内容就是正常。`GAP` 表示那 5 分钟里新帖超过 20 个，漏掉了一部分。
 - 某天生成失败时，网站会停在上一期，不会显示半截内容。
 

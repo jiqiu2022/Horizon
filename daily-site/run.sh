@@ -24,6 +24,8 @@ sleep 2
 python3 collect_linuxdo.py || true  # linuxdo-all.xml and linuxdo-news.xml, in about 2 minutes
 python3 local/drop_repeats.py feeds/linuxdo-top.xml feeds/linuxdo-news.xml || true
 python3 collect_nodeseek.py || true  # cron keeps the rest of the day; see README.md
+python3 collect_wechat.py || true  # wechat.xml, from the accounts in wechat.txt
+[ ! -f state/github.json ] || timeout 120 python3 collect_github.py || true  # adds what today's posts link to; cron does the rest
 
 cd ..  # docker-compose.yml is in the repository root
 
@@ -39,14 +41,19 @@ else
     echo "WARNING: could not add Pillow to $image; this issue will have no pictures" >&2
 fi
 
-# The forum overview is made at the same time as the issue, and can fail without harming it.
-forum() {
+# The forum overview and the page of open-source projects are made at the same time as the issue, and can fail
+# without harming it.
+extra() {
     timeout --signal=TERM --kill-after=30s 1200s \
         docker compose run --rm -T -v "$SITE/feeds:/feeds:ro" -v "$SITE/local:/local:ro" -e PYTHONPATH=/app \
-        --entrypoint .venv/bin/python horizon /local/forum.py </dev/null
+        --entrypoint .venv/bin/python horizon "/local/$1.py" </dev/null
 }
-forum > "$SITE/logs/forum.log" 2>&1 &
+extra forum > "$SITE/logs/forum.log" 2>&1 &
 forum=$!
+if [ -f "$SITE/feeds/github.json" ]; then  # written by collect_github.py, which cron runs; see README.md
+    extra projects > "$SITE/logs/projects.log" 2>&1 &
+    projects=$!
+fi
 
 code=0
 # shellcheck disable=SC2016  # expanded inside the container
@@ -65,11 +72,19 @@ forum_code=0
 wait "$forum" || forum_code=$?
 cat "$SITE/logs/forum.log"
 [ "$forum_code" = 0 ] || echo "WARNING: no forum overview today" >&2
+projects_code=1
+if [ -n "${projects:-}" ]; then
+    projects_code=0
+    wait "$projects" || projects_code=$?
+    cat "$SITE/logs/projects.log"
+    [ "$projects_code" = 0 ] || echo "WARNING: no page of open-source projects today" >&2
+fi
 
 # Horizon saves briefings readable only by the container user; let the server user read them too.
 # After a good run, also update the website in data/html.
-docker compose run --rm -T -v "$SITE/local:/local:ro" -e RUN_CODE="$code" -e FORUM_CODE="$forum_code" --entrypoint sh horizon -c '
+docker compose run --rm -T -v "$SITE/local:/local:ro" -e RUN_CODE="$code" -e FORUM_CODE="$forum_code" -e PROJECTS_CODE="$projects_code" --entrypoint sh horizon -c '
     chmod g+r data/summaries/*.md
     [ "$FORUM_CODE" != 0 ] || .venv/bin/python /local/forum_page.py
+    [ "$PROJECTS_CODE" != 0 ] || .venv/bin/python /local/projects_page.py
     [ "$RUN_CODE" != 0 ] || .venv/bin/python /local/make_html.py' </dev/null || echo "WARNING: could not make the HTML page" >&2
 exit "$code"
