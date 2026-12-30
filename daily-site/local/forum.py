@@ -39,7 +39,7 @@ LABEL_BATCH, FIND_BATCH, ASSIGN_BATCH = 20, 60, 60
 # How much the model thinks before it answers. Sorting needs none of it; merging and checking need a little.
 QUICK, CAREFUL = {"thinking": {"type": "disabled"}}, {"reasoning_effort": "low"}
 LABEL_CHARS, CHECK_CHARS = 500, 300
-MAX_TOKENS, SECONDS = 16000, 120  # per request
+MAX_TOKENS, QUICK_TOKENS, SECONDS = 16000, 6000, 120  # per request; a sorted batch needs 3000 at most, so more is a runaway answer
 MOST_CHECKED = 40  # posts of one topic the AI reads again at a time
 
 CATEGORIES = {
@@ -208,10 +208,11 @@ class Desk:
         return client
 
     async def ask(self, model: type[BaseModel], system: str, user: str, effort: dict = QUICK):
+        most = QUICK_TOKENS if effort is QUICK else MAX_TOKENS
         for attempt in range(3):
             try:
                 async with self.limit:
-                    answer = await asyncio.wait_for(self.thinking(effort).complete(system=system, user=user, temperature=0, max_tokens=MAX_TOKENS), SECONDS)
+                    answer = await asyncio.wait_for(self.thinking(effort).complete(system=system, user=user, temperature=0, max_tokens=most), SECONDS)
                 return model.model_validate(parse_json_response(answer))
             except (ValidationError, ValueError, TypeError):
                 continue  # cut off or not valid: ask again
