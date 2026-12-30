@@ -1,166 +1,105 @@
-/* The page of a day. The line across the screen is the horizon: above it the items of the day stand as a skyline
-   against a dawn sky, each in the column whose titles hang below. board.py puts this file into the page. */
+/* The page of a day: one column to scroll through. board.py puts this file into the page. */
 @font-face{font-family:Archivo;src:url(FONT) format("woff2");font-weight:400 800}
-@view-transition{navigation:auto}
 :root{
-  --high:#a9c4da;--middle:#d5cbdc;--low:#f6cfb4; /* the sky, from the top down to the horizon */
-  --land:#14233a;--lit:#c8154c; /* what stands on the horizon, and the item being read */
-  --ground:#eef2f6;--sheet:#fff;--ink:#14233a;--soft:#52637a;--line:#cdd7e1;--link:#155a94;
-  --sky:clamp(4.5rem,12vh,9rem);--fs:1rem;--side:.75rem;
+  --high:#a9c4da;--middle:#d5cbdc;--low:#f6cfb4; /* dawn, from the top down to the horizon */
+  --land:#14233a;--accent:#b3134a;
+  --ground:#fff;--ink:#14233a;--soft:#5b6b80;--line:#dbe2ea;--link:#155a94;
   color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{
   --high:#223a63;--middle:#55467a;--low:#a75a6a;
-  --land:#0f1c30;--lit:#ffd27d;
-  --ground:#0f1c30;--sheet:#182841;--ink:#e2eaf4;--soft:#9db0c8;--line:#2f4464;--link:#8ec6f3}}
+  --land:#0f1c30;--accent:#ffb59a;
+  --ground:#0f1c30;--ink:#e2eaf4;--soft:#9db0c8;--line:#2a3d5b;--link:#8ec6f3}}
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--ground);color:var(--ink);font:1.0625rem/1.75 Archivo,system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere}
+html{font-size:clamp(16px,12px + .3vw,20px);scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--ink);font:1rem/1.75 Archivo,system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere}
 a{color:var(--link);text-underline-offset:.2em;text-decoration-thickness:1px}
-:is(a,button,summary):focus-visible{outline:3px solid var(--lit);outline-offset:-3px}
-h1,h2,h3,p{margin:0}
+:is(a,summary):focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+h1,h2,h3,h4,h5,p,ul{margin:0}
 summary{cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
 
-/* above the horizon */
-.sky{height:var(--sky);padding:.5rem var(--side) 0;display:flex;align-items:flex-end;background:linear-gradient(var(--high) 34%,var(--middle) 34% 67%,var(--low) 67%);border-bottom:4px solid var(--land)}
-section>.sky{gap:1px}
-.sky>a{flex:1 1 0;min-width:1px;max-width:2rem;background:var(--land)}
-.sky>a:hover,.sky>a.on{background:var(--lit)}
-.sky>a.read:not(.on,:hover){opacity:.4}
-.sky>i{flex:0 0 .4rem}
-header.sky{position:relative;z-index:2;justify-content:space-between;gap:1rem}
-h1{font-size:calc(var(--sky)*.46);line-height:.86;font-weight:800;letter-spacing:-.02em;white-space:nowrap;margin-left:-.04em}
-h1 small{margin-left:.5em;font-size:max(.32em,.9rem);font-weight:600;letter-spacing:0}
-header>div{align-self:stretch;display:flex;flex-direction:column;align-items:flex-end;gap:.15rem;font-size:clamp(.8125rem,.6rem + .2vw,.9375rem);line-height:1.45;text-align:right;text-wrap:balance}
-nav{display:flex;gap:.9rem}
-nav a,nav summary{color:inherit;text-decoration:none;font-weight:600}
-nav :is(a,summary):hover{text-decoration:underline}
+/* the sky before sunrise, above the date */
+header{background:linear-gradient(var(--high) 40%,var(--middle) 40% 72%,var(--low) 72%);border-bottom:4px solid var(--land)}
+header>div,.page{max-width:60rem;margin:auto;padding-inline:1.5rem}
+header>div{display:flex;justify-content:space-between;align-items:last baseline;padding-block:3rem 1rem}
+h1{font-size:3.5rem;line-height:1;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+h1 small{margin-left:.6em;font-size:1.1rem;font-weight:600;letter-spacing:0}
+header nav{position:relative;display:flex;align-items:baseline;gap:1.4rem;font-weight:600}
+header nav :is(a,summary){color:inherit;text-decoration:none}
+header nav :is(a,summary):hover{text-decoration:underline}
+header nav details>div{position:absolute;right:0;top:2.2rem;z-index:3;width:17rem;max-height:60vh;overflow:auto;padding:.9rem 1.1rem;background:var(--ground);border:1px solid var(--soft)}
+header nav h3{padding:0;font-size:.875rem}
+header nav p{display:grid;grid-template-columns:repeat(7,1fr);margin:.2rem 0 .6rem}
+header nav p a{padding:.3rem 0;text-align:center}
+header nav [aria-current]{background:var(--ink);color:var(--ground)}
 
-/* the columns of titles */
-section>h2{padding:.55em var(--side) .4em;font-size:calc(var(--fs)*1.35);line-height:1.2;font-weight:800}
-section>h2 small{margin-left:.7em;font-size:max(.58em,.75rem);font-weight:400;color:var(--soft);white-space:nowrap}
-.list{font-size:var(--fs);line-height:1.38;padding-bottom:.6rem}
-.list>p{padding:.2rem var(--side);color:var(--soft)}
-.list>h3{padding:.75em var(--side) .2em;font-size:.88em;font-weight:600;color:var(--soft);break-after:avoid}
-.list>h3:first-child{padding-top:0}
-.list details{break-inside:avoid}
-.list summary{display:grid;grid-template-columns:2.35em minmax(0,1fr);gap:.55em;align-items:baseline;padding:.2em var(--side)}
-.list b{font-weight:500;font-size:.88em;text-align:right;color:var(--soft);font-variant-numeric:tabular-nums}
-.list summary span{text-wrap:balance}
-.list strong{font-weight:700}
-.list .l1>summary span{font-size:1.1em;font-weight:600;line-height:1.3}
-.list .l2>summary span{font-size:1.42em;font-weight:800;line-height:1.2}
-.list .read summary{color:var(--soft)}
-.list summary:hover{background:var(--line)}
-.list summary[aria-current]{background:var(--land);color:#fff}
-.list summary[aria-current] b{color:inherit}
-@media(prefers-color-scheme:dark){.list summary[aria-current]{background:var(--lit);color:#14233a}}
+/* the four sections, always at hand */
+.page{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:0 3.5rem}
+.jump{position:sticky;top:0;align-self:start;padding-top:3rem;scroll-target-group:auto}
+.jump a{display:flex;justify-content:space-between;align-items:baseline;padding:.4rem 0;color:var(--soft);text-decoration:none;font-weight:600}
+.jump a:hover{color:var(--ink)}
+.jump a:target-current{color:var(--ink);font-weight:800}
+.jump small{font-size:.875rem;font-weight:400}
 
-/* the text of an item */
-main{background:var(--sheet)}
-article{font-size:clamp(1.0625rem,.75rem + .28vw,1.1875rem)}
-.text{padding:.4rem var(--side) 1.4rem}
-.list .text>h2{display:none}
-article h2{font-size:1.3em;line-height:1.25;font-weight:800;text-wrap:balance}
-article .l1 h2{font-size:1.6em}
-article .l2 h2{font-size:2.1em;line-height:1.2}
-article>div+div{margin-top:2.2rem;padding-top:1.6rem;border-top:1px solid var(--line)}
-article .part{margin-bottom:.6rem;font-size:.9375rem;font-weight:700;color:var(--soft)}
-article h2 a{color:inherit;text-decoration:none}
-article h2 a:hover{text-decoration:underline;text-decoration-thickness:2px}
-.meta{display:flex;flex-wrap:wrap;gap:.1rem 1rem;margin:.7rem 0 .9rem;font-size:.875rem;color:var(--soft)}
-.open{font-weight:700}
-.trust{color:var(--ink);font-weight:600}
-.trust.backed{background:var(--ink);color:var(--sheet);padding:0 .45em}
-.trust.doubt{color:var(--lit);text-decoration:underline dotted;text-underline-offset:.25em}
-:is(.text,article) .lead~:is(p,ul,ol)+:is(p,ul,ol),.lead :is(p,ul,ol)+:is(p,ul,ol){margin-top:.7rem}
-:is(.text,article) h3{margin:1.4rem 0 .15rem;font-size:1rem;font-weight:700}
-.found{color:var(--soft);font-size:.9375rem}
-.lead+.found{margin-top:1rem}
-.refs,.posts{margin:.2rem 0 0;padding-left:1.2rem;font-size:.9375rem;line-height:1.6}
-.posts li+li{margin-top:.3rem}
-.posts small{margin-left:.6rem;color:var(--soft);white-space:nowrap}
-:is(.text,article) .tags{display:flex;flex-wrap:wrap;gap:0 1rem;margin-top:1.4rem;font-size:.8125rem;color:var(--soft)}
-code{font-size:.9em;background:color-mix(in srgb,var(--line) 50%,transparent);padding:.1em .3em}
-figure{margin:1.2rem 0}
+/* everything else is one column of articles */
+section{padding-top:2.6rem;scroll-margin-top:0}
+section+section{margin-top:3rem;border-top:4px solid var(--land)}
+@media(prefers-color-scheme:dark){section+section{border-color:var(--line)}}
+h2{font-size:2.1rem;line-height:1.2;font-weight:800}
+h3{padding-top:1.8rem;font-size:1rem;font-weight:600;color:var(--soft)}
+section>p{margin-top:1rem;color:var(--soft)}
+article{padding:1.35rem 0;border-bottom:1px solid var(--line)}
+article:has(+h3),article:last-child{border:0}
+h3+article{padding-top:.7rem}
+h4{font-size:1.25rem;line-height:1.4;font-weight:700;text-wrap:pretty}
+.l1 h4{font-size:1.5rem;line-height:1.35}
+.l2 h4{font-size:2rem;line-height:1.25;font-weight:800}
+h4 a{color:inherit;text-decoration:none}
+h4 a:hover{text-decoration:underline;text-decoration-thickness:2px}
+h4 a:visited{color:var(--soft)}
+.lead{margin-top:.45rem}
+.lead :is(p,ul,ol)+:is(p,ul,ol){margin-top:.6rem}
+article:has(.more):not(:has(details[open])) .lead{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+article :is(summary,.facts){display:flex;flex-wrap:wrap;gap:0 1.1rem;margin-top:.5rem;font-size:.875rem;color:var(--soft)}
+summary b{font-weight:600;color:var(--link)}
+summary:hover b{text-decoration:underline}
+details[open]>summary b{font-size:0}
+details[open]>summary b::after{content:"收起";font-size:.875rem}
+.facts a{color:inherit}
+i{font-style:normal;font-weight:700}
+i.backed{color:var(--ink)}
+i.doubt{color:var(--accent)}
+.more{padding-bottom:.4rem}
+.more h5{margin-top:1.1rem;font-size:1rem;font-weight:700}
+.more p+p{margin-top:.6rem}
+.more ul{padding-left:1.2rem;font-size:.9375rem}
+.more>ul:first-child{margin-top:.5rem}
+.more small{color:var(--soft);white-space:nowrap}
+.more h5~p>a:only-child{display:inline-block;margin-top:.8rem}
+code{font-size:.9em;background:color-mix(in srgb,var(--line) 55%,transparent);padding:.1em .3em}
+figure{margin:1rem 0 .3rem}
 figure>a{display:block}
 img{display:block;height:auto;background:#fff}
 @media(prefers-color-scheme:dark){img{filter:brightness(.88)}}
-figcaption{display:flex;flex-wrap:wrap;gap:0 1rem;margin-top:.4rem;font-size:.875rem;line-height:1.5;color:var(--soft)}
-footer{display:flex;align-items:center;gap:.5rem;padding:.6rem var(--side)}
-button{font:600 .9375rem/1 inherit;font-family:inherit;color:var(--ink);background:none;border:1px solid var(--soft);padding:.7rem 1.1rem;cursor:pointer}
-button[data-step="1"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
-button:disabled{opacity:.35;cursor:default}
-.pop{position:relative}
-.pop p+p{margin-top:.5rem}
-.pop>div{position:absolute;right:0;z-index:3;background:var(--sheet);color:var(--ink);border:1px solid var(--soft);padding:.9rem 1.1rem}
-footer .pop{margin-left:auto;font-size:.875rem;line-height:1.65}
-footer .pop>summary{padding:.5rem 0;color:var(--soft)}
-footer .pop>div{bottom:100%;width:min(26rem,80vw)}
-nav .pop>div{top:1.6rem;width:16.5rem;max-height:60vh;overflow:auto;text-align:left;font-size:.875rem}
-nav .pop h3{font-size:.8125rem;color:var(--soft)}
-nav .pop h3+p{display:grid;grid-template-columns:repeat(7,1fr);margin:.2rem 0 .6rem}
-nav .pop p a{padding:.3rem 0;text-align:center;font-variant-numeric:tabular-nums}
-nav .pop [aria-current]{background:var(--ink);color:var(--sheet)}
-.jump{display:none}
+figcaption{display:flex;flex-wrap:wrap;gap:0 1rem;margin-top:.35rem;font-size:.875rem;line-height:1.5;color:var(--soft)}
+footer{margin-top:3rem;padding:1.5rem 0 4rem;border-top:4px solid var(--land);font-size:.875rem;color:var(--soft)}
+footer p+p{margin-top:.4rem}
 
-/* where the columns stand on top of each other, the date is in the sky above the first one */
-@media(max-width:87.99rem){
-header.sky{height:auto;align-items:flex-start;padding-block:max(1rem,env(safe-area-inset-top)) .3rem;background:var(--high);border:0}
-h1{display:flex;flex-direction:column-reverse;gap:.5rem;font-size:2.9rem}
-h1 small{margin:0 0 0 .1rem;font-size:1rem;line-height:1.45}
+@media(max-width:52rem){
+header>div{flex-wrap:wrap;gap:.6rem 1.4rem;padding:max(1.6rem,env(safe-area-inset-top)) 1.1rem .9rem}
+h1{font-size:2.75rem}
+header nav{flex-basis:100%}
+header nav details>div{right:auto;left:0}
+h1 small{font-size:1rem}
+.page{display:block;padding-inline:1.1rem}
+.jump{z-index:2;display:flex;justify-content:space-between;margin-inline:-1.1rem;padding:0 1.1rem;background:var(--ground);border-bottom:1px solid var(--line)}
+.jump a{padding:.75rem 0;font-size:.9375rem}
+.jump small{display:none}
+section{padding-top:2rem;scroll-margin-top:2.8rem}
+h2{font-size:1.75rem}
+h4{font-size:1.15rem}
+.l1 h4{font-size:1.3rem}
+.l2 h4{font-size:1.55rem}
 }
-
-/* a phone: one column under one sky, the text opens under its title, and the way to the columns is at the bottom */
-@media(max-width:47.99rem){
-:root{--sky:5.5rem;--side:1rem}
-body{padding-bottom:calc(3.4rem + env(safe-area-inset-bottom))}
-header>div{max-width:11.5rem}
-nav{gap:1.2rem;margin:-.5rem 0 .1rem;font-size:.9375rem}
-nav :is(a,summary){padding:.5rem 0}
-nav .pop>div{top:2.6rem}
-section+section>.sky{margin-top:1.8rem}
-.jump{position:fixed;inset:auto 0 0;z-index:2;display:flex;justify-content:space-between;background:var(--land);padding:0 var(--side) env(safe-area-inset-bottom);font-size:.9375rem;font-weight:600}
-.jump a{padding:.8rem 0;color:#fff;text-decoration:none}
-.list summary{padding-block:.45em}
-.list details[open]{background:var(--sheet)}
-.list details[open]>summary{position:sticky;top:0;background:var(--land);color:#fff}
-.list details[open]>summary b{color:inherit}
-main{background:none;margin-top:1.5rem;border-top:1px solid var(--line)}
-article,button{display:none}
-footer .pop{margin:0}
-footer .pop>div{position:static;width:auto;border:0;background:none;padding:0}
-}
-@media(max-width:47.99rem) and (prefers-color-scheme:dark){.list details[open]>summary{background:var(--lit);color:#14233a}.jump{background:#22365a}}
-
-/* from a tablet up: the text shows in the reader */
-@media(min-width:48rem){
-.js .list .text{display:none}
-body{display:grid;grid-template-columns:minmax(20rem,2fr) 3fr;grid-auto-rows:max-content}
-body>*{grid-column:1}
-main{grid-column:2;grid-row:1/span 5;position:sticky;top:0;height:100dvh;display:flex;flex-direction:column}
-article{flex:1;min-height:0;overflow:auto;position:relative;padding:1.5rem clamp(1.2rem,2vw,2.6rem) 0;outline:0;overscroll-behavior:contain}
-article>*{max-width:42rem}
-article>div:last-child{min-height:100%} /* so that it can reach the top as well */
-footer{border-top:1px solid var(--line);padding-inline:clamp(1.2rem,2vw,2.6rem)}
-section+section{margin-top:1.5rem}
-}
-
-/* a big screen: everything at once, five columns under one horizon. board.js picks the largest type that fits. */
-@media(min-width:88rem){
-body{height:100dvh;overflow:hidden;grid-template-columns:1.32fr 1.75fr 1fr .95fr 1.08fr;grid-template-rows:var(--sky) minmax(0,1fr)}
-header.sky{grid-area:1/2;padding-inline:clamp(1.2rem,2vw,2.6rem)}
-main{grid-area:2/2;position:static;height:auto}
-section{grid-row:1/3;display:flex;flex-direction:column;min-height:0;min-width:0}
-section+section{margin:0}
-#news{grid-column:1}#linuxdo{grid-column:3}#nodeseek{grid-column:4}#projects{grid-column:5}
-section>.sky{flex:none}
-.sky{margin-right:-1px} /* no seams between columns of broken widths */
-.list{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-}
-@media(min-width:110rem){
-body{grid-template-columns:2.15fr 1.9fr 1.08fr .98fr 1.12fr}
-#news .list{display:block;columns:2;column-gap:0;column-fill:balance}
-}
-@media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}
-@media print{body{display:block;height:auto;overflow:visible}main,nav,.jump{display:none}.list{overflow:visible}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{.jump,header nav{display:none}.page{display:block}}

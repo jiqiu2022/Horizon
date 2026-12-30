@@ -1,0 +1,35 @@
+"""The two forums on the page, from data/forum/YYYY-MM-DD.json (written by forum.py), see board.py."""
+import html
+
+from forum import CATEGORIES, FORUMS  # next to this file, like the others
+from parts import article, link
+
+SHOWN = 10  # posts listed per entry; the rest say the same
+
+
+def replies(post: dict) -> str:
+    return f"{post['replies']} 回复" if post["replies"] else ""
+
+
+def entry_html(entry: dict, posts: list[dict]) -> str:
+    """The title links to the most useful post, which comes first."""
+    main, others = posts[0], sorted(posts[1:], key=lambda post: -(post["replies"] or 0))
+    listed = "".join(f"<li>{link(post['url'], post['title'])} <small>{replies(post)}</small></li>" for post in others[:SHOWN])
+    if len(others) > SHOWN:
+        listed += f"<li>还有 {len(others) - SHOWN} 个说的是同一件事</li>"
+    return article(link(main["url"], entry["title"]), f'<div class="lead"><p>{html.escape(entry["summary"])}</p></div>' if entry["summary"] else "",
+                   [replies(main)], f"<ul>{listed}</ul>" if others else "", f"另外 {len(others)} 个相关帖子")
+
+
+def sections(day: dict) -> list[dict]:
+    """One per forum that has something today."""
+    posts, found = {post["id"]: post for post in day["posts"]}, []
+    for forum, (_, _, first, _) in FORUMS.items():
+        entries = [entry for entry in day["topics"] if entry["forum"] == forum]
+        groups = []
+        for key in dict.fromkeys((*first, *CATEGORIES)):
+            if mine := [entry_html(entry, [posts[i] for i in entry["posts"]]) for entry in entries if entry["category"] == key]:
+                groups.append((CATEGORIES[key][0], "".join(mine)))
+        if groups:
+            found.append({"id": forum.lower().replace(".", ""), "name": forum, "count": len(entries), "groups": groups})
+    return found

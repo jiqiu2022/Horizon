@@ -1,16 +1,12 @@
-"""Put everything of a day on one page: the news, both forums, and the open-source projects.
+"""Put everything of a day on one page to scroll through: the news, both forums, and the open-source projects.
 
 Usage: board.py                make the page of the newest day, which is also index.html
        board.py 2026-12-29     make the page of that day again
        board.py all            make all pages again, after a change to the design
-Runs inside the Horizon container after horizon_go.py, forum.py, and projects.py, and uses what they saved: a column
-whose data is missing says so. Style and behaviour are in board.css and board.js, which become part of the page.
-
-All titles are on the page at once, a column per source. The text of an item is inside its <details>; on a wide screen
-board.js shows it in the reader in the middle, on a phone it opens in place.
+Runs inside the Horizon container after horizon_go.py, forum.py, and projects.py, and uses what they saved: a section
+whose data is missing says so. The style is in board.css, which becomes part of the page. The page needs no script.
 """
 import base64
-import hashlib
 import json
 import os
 import re
@@ -18,9 +14,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import forum_column  # next to this file, like the others
-import news_column
-import projects_column
+import forum_section  # next to this file, like the others
+import news_section
+import projects_section
 from parts import WEEKDAYS
 
 REPO = "https://github.com/jiqiu2022/Horizon"  # change this in your own copy
@@ -42,24 +38,17 @@ ABOUT = f"""<p>内容由 AI 挑选和撰写，引用前请先看原文。可信�
 def sources() -> dict[str, dict[str, Path]]:
     """What there is for each day. Of several briefings the Chinese one counts, and then the newest."""
     days: dict[str, dict[str, Path]] = {}
-    for path in sorted(Path("data/summaries").glob("horizon-*.md"), key=lambda p: (news_column.language(p) == "zh", p.stat().st_mtime)):
-        days.setdefault(f"{news_column.made_at(path):%Y-%m-%d}", {})["news"] = path
+    for path in sorted(Path("data/summaries").glob("horizon-*.md"), key=lambda p: (news_section.language(p) == "zh", p.stat().st_mtime)):
+        days.setdefault(f"{news_section.made_at(path):%Y-%m-%d}", {})["news"] = path
     for kind in ("forum", "projects"):
         for path in Path("data", kind).glob(f"{DATE}.json"):
             days.setdefault(path.stem, {})[kind] = path
     return days
 
 
-def column_html(column: dict) -> str:
-    """The skyline of a column, its name, and its items under their categories."""
-    bars, rows = [], []
-    for name, items in column["groups"]:
-        bars.append("".join(f'<a href="#{one["id"]}" tabindex="-1" style="height:{one["height"]:.0%}"></a>' for one in items))
-        rows.append(f"<h3>{name}</h3>" + "".join(
-            f'<details id="{one["id"]}" class="l{one["level"]}"><summary><b>{one["number"]}</b><span>{one["title"]}</span></summary>'
-            f'<div class="text">{one["body"]}</div></details>' for one in items))
-    return (f'<section id="{column["id"]}"><div class="sky" aria-hidden="true">{"<i></i>".join(bars)}</div>'
-            f'<h2>{column["name"]}<small>{column["note"]}</small></h2><div class="list">{"".join(rows) or "<p>" + column["empty"] + "</p>"}</div></section>')
+def section_html(section: dict) -> str:
+    groups = "".join(f"<h3>{name}</h3>{articles}" for name, articles in section["groups"]) or f'<p>{section["empty"]}</p>'
+    return f'<section id="{section["id"]}"><h2>{section["name"]}</h2>{groups}</section>'
 
 
 def days_html(day: str, days: list[str]) -> str:
@@ -73,70 +62,67 @@ def days_html(day: str, days: list[str]) -> str:
         key = f"{year}年{int(month)}月"
         months[key] = f'<a href="{one}.html"{current}>{int(date)}</a>' + months.get(key, "")
     calendar = "".join(f"<h3>{month}</h3><p>{dates}</p>" for month, dates in months.items())
-    return f'<!--days--><nav aria-label="日期">{near(at - 1, "前一天", "prev")}{near(at + 1, "后一天", "next")}<details class="pop"><summary>往期</summary><div>{calendar}</div></details></nav><!--/days-->'
+    return f'<!--days--><nav aria-label="日期">{near(at - 1, "前一天", "prev")}{near(at + 1, "后一天", "next")}<details><summary>往期</summary><div>{calendar}</div></details></nav><!--/days-->'
 
 
 def total(parts: dict[str, int], chosen: int) -> str:
     read = [f"{n} {what}" for what, n in parts.items() if n]
-    return f"从 {'、'.join(read)}里选出 {chosen} 条" if read else ""
+    return f"这一天从 {'、'.join(read)}里选出 {chosen} 条。" if read else ""
 
 
 def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple[str, list[str]]:
     """The page of a day, and what went wrong."""
-    columns, seen, problems = {}, {}, []
+    sections, seen, problems = {}, {}, []
 
     def add(kind, what, make):
         if kind not in found:
             return
         try:
             made, count = make(found[kind])
-        except Exception as exc:  # one column must not take the others with it
+        except Exception as exc:  # one section must not take the others with it
             problems.append(f"{found[kind]}: {type(exc).__name__}: {exc}")
             return
-        columns.update({column["id"]: column for column in made})
+        sections.update({section["id"]: section for section in made})
         seen[what] = count
 
     def news(path):
-        column, count = news_column.column(path, out)
-        return [column], count
+        section, count = news_section.section(path, out)
+        return [section], count
 
     def forums(path):
         data = json.loads(path.read_text(encoding="utf-8"))
-        return forum_column.columns(data), len(data["posts"])
+        return forum_section.sections(data), len(data["posts"])
 
     def projects(path):
         data = json.loads(path.read_text(encoding="utf-8"))
-        return [projects_column.column(data)], data["seen"]
+        return [projects_section.section(data)], data["seen"]
 
     add("news", "条新闻", news)
     add("forum", "个帖子", forums)
     add("projects", "个项目", projects)
-    chosen = sum(len(items) for column in columns.values() for _, items in column["groups"])
-    shown = [columns.get(key) or {"id": key, "name": name, "note": "", "groups": [], "empty": why} for key, (name, why) in MISSING.items()]
-    date, script = datetime.strptime(day, "%Y-%m-%d"), (HERE / "board.js").read_text(encoding="utf-8").strip()
+    shown = [sections.get(key) or {"id": key, "name": name, "count": 0, "groups": [], "empty": why} for key, (name, why) in MISSING.items()]
+    date = datetime.strptime(day, "%Y-%m-%d")
     font = base64.b64encode((HERE / "fonts/archivo.woff2").read_bytes()).decode()
     style = (HERE / "board.css").read_text(encoding="utf-8").strip().replace("FONT", f"data:font/woff2;base64,{font}")
-    digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
-    jump = "".join(f'<a href="#{column["id"]}">{column["name"]}</a>' for column in shown)
+    jump = "".join(f'<a href="#{one["id"]}">{one["name"]}<small>{one["count"] or ""}</small></a>' for one in shown)
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self';font-src data:;style-src 'unsafe-inline';script-src 'sha256-{digest}'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self';font-src data:;style-src 'unsafe-inline'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>Horizon {day}</title>
 <style>{style}</style>
 </head>
-<body data-day="{day}">
-<header class="sky"><h1>{date.month}月{date.day}日<small>星期{WEEKDAYS[date.weekday()]}</small></h1><div>{days_html(day, days)}<p>{total(seen, chosen)}</p></div></header>
-<div class="jump">{jump}</div>
-{NO_EMAIL[0]}
-{"".join(column_html(column) for column in shown)}
-<main><article tabindex="-1" aria-label="正文"><p>点标题看内容。</p></article><footer><button type="button" data-step="-1">上一条</button><button type="button" data-step="1">下一条</button><details class="pop"><summary>说明</summary><div>{ABOUT}</div></details></footer></main>
-{NO_EMAIL[1]}
-<script>{script}</script>
+<body>
+<header><div><h1>{date.month}月{date.day}日<small>星期{WEEKDAYS[date.weekday()]}</small></h1>{days_html(day, days)}</div></header>
+<div class="page">
+<nav class="jump" aria-label="栏目">{jump}</nav>
+<main>{NO_EMAIL[0]}{"".join(section_html(one) for one in shown)}{NO_EMAIL[1]}
+<footer><p>{total(seen, sum(one["count"] for one in shown))}</p>{ABOUT}</footer></main>
+</div>
 </body>
 </html>
 """, problems

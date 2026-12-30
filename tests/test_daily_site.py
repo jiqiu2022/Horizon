@@ -1,8 +1,6 @@
 """Tests for the scripts in daily-site/, which are run as files and are not part of the package."""
 
 import asyncio
-import base64
-import hashlib
 import importlib.util
 import inspect
 import io
@@ -46,7 +44,7 @@ sys.path[:0] = [str(SITE), str(SITE / "local")]  # some scripts import the file 
 linuxdo = load("collect_linuxdo.py")
 forum = load("local/forum.py")
 board = load("local/board.py")
-news_column, forum_column = board.news_column, board.forum_column
+news_section, forum_section = board.news_section, board.forum_section
 fulltext = load("local/fulltext.py")
 trust = load("local/trust.py")
 pictures = load("local/pictures.py")
@@ -103,7 +101,7 @@ def briefing(folder: Path, name: str, when: datetime, text: str = BRIEFING) -> P
 
 def page_of(source: Path, out: Path) -> BeautifulSoup:
     """The page of a day that has only a daily issue."""
-    day = f"{news_column.made_at(source):%Y-%m-%d}"
+    day = f"{news_section.made_at(source):%Y-%m-%d}"
     page, problems = board.build(day, {"news": source}, [day], out)
     assert not problems
     return BeautifulSoup(page, "html.parser")
@@ -115,21 +113,21 @@ def test_page_keeps_stories_and_drops_unsafe_markup(tmp_path):
     page = str(soup)
 
     assert soup.title.get_text() == "Horizon 2026-12-29" and soup.h1.get_text() == "12月29日星期二"  # the reader's date, not UTC
-    assert [title.get_text() for title in soup.select("#news summary")] == ["9第一条 标题", "5.5第二条"]
-    first, second = soup.select("#news details")
-    assert first.h2.a["href"] == "https://example.com/a?x=1&y=2" and "12月29日 07:30" in first.time.get_text()
-    assert [bar["href"] for bar in soup.select("#news .sky a")] == ["#" + first["id"], "#" + second["id"]]
-    assert [bar["style"] for bar in soup.select("#news .sky a")] == ["height:83%", "height:25%"] and (first["class"], second["class"]) == (["l2"], ["l0"])
-    assert len(soup.find_all("script")) == 1 and "alert(1)" not in page.split("<script>")[1]
+    first, second = soup.select("#news article")
+    assert [h4.get_text() for h4 in soup.select("#news h4")] == ["第一条 标题", "第二条"] and [h3.get_text() for h3 in soup.select("#news h3")] == ["科技新闻", "论坛精选"]
+    assert first.h4.a["href"] == "https://example.com/a?x=1&y=2" and first.time.get_text() == "12月29日 07:30"
+    assert (first["class"], second["class"]) == (["l2"], ["l0"])  # what matters more has a larger title
+    assert first.summary.get_text().endswith("评分 9展开全文") and "一段背景" in first.select_one(".more").get_text()
+    assert second.details is None and "评分 5.5" in second.select_one(".facts").get_text()  # nothing to unfold
+    assert not soup.find("script") and "alert(1)" not in page
     assert "javascript:" not in page and "https://example.com/ok" in page
-    assert soup.find("a", href=board.REPO)
+    assert soup.footer.find("a", href=board.REPO)
 
 
-def test_script_and_font_are_allowed_by_the_page_itself(tmp_path):
+def test_the_page_brings_its_font_and_allows_no_script(tmp_path):
     soup = page_of(briefing(tmp_path, "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 5, tzinfo=timezone.utc)), tmp_path)
     policy = soup.find("meta", {"http-equiv": "Content-Security-Policy"})["content"]
-    digest = base64.b64encode(hashlib.sha256(soup.script.string.encode()).digest()).decode()
-    assert f"script-src 'sha256-{digest}'" in policy and "default-src 'none'" in policy and "font-src data:" in policy
+    assert "default-src 'none'" in policy and "font-src data:" in policy and "script-src" not in policy
     assert "url(data:font/woff2;base64," in soup.style.string and "FONT" not in soup.style.string
 
 
@@ -138,7 +136,7 @@ def test_a_changed_briefing_format_is_reported_and_leaves_the_rest(forum_site, c
     briefing(source.parent, source.name, datetime(2026, 12, 28, 23, 10, tzinfo=timezone.utc), BRIEFING.replace("⭐️", "*"))
     assert board.main() == 1 and "expected 2" in capsys.readouterr().err
     page = BeautifulSoup((forum_site / "index.html").read_text(encoding="utf-8"), "html.parser")
-    assert "没有生成" in page.select_one("#news .list").get_text() and page.select("#linuxdo details")
+    assert "没有生成" in page.select_one("#news").get_text() and page.select("#linuxdo article")
 
 
 def test_every_day_has_a_page_and_leads_to_the_others(tmp_path, monkeypatch):
@@ -153,10 +151,10 @@ def test_every_day_has_a_page_and_leads_to_the_others(tmp_path, monkeypatch):
         assert board.main() == 0
 
     assert read("index.html").h1.get_text() == read("2026-12-29.html").h1.get_text() == "12月29日星期二"
-    near = lambda name: {a["rel"][0]: a["href"] for a in read(name).select("nav > a")}
+    near = lambda name: {a["rel"][0]: a["href"] for a in read(name).select("header nav > a")}
     assert near("index.html") == {"prev": "2026-12-28.html"} and near("2026-11-30.html") == {"next": "2026-12-28.html"}
     assert near("2026-12-28.html") == {"prev": "2026-11-30.html", "next": "2026-12-29.html"}  # made before that day existed
-    calendar = read("2026-11-30.html").select_one("nav details div")
+    calendar = read("2026-11-30.html").select_one("header nav details div")
     assert [h3.get_text() for h3 in calendar.select("h3")] == ["2026年12月", "2026年11月"] and [a.get_text() for a in calendar.select("a")] == ["28", "29", "30"]
     assert calendar.select_one("[aria-current]")["href"] == "2026-11-30.html"
 
@@ -192,7 +190,7 @@ def test_search_codes_are_removed(text, expected):
 
 def test_escaped_code_is_shown_as_code():
     text = r"PHP 会执行 \`user\_admin.php\`，\`get\_page\(\)\` 返回 \`&lt;b&gt;\`"
-    assert news_column.inline(text) == "PHP 会执行 <code>user_admin.php</code>，<code>get_page()</code> 返回 <code>&lt;b&gt;</code>"
+    assert news_section.inline(text) == "PHP 会执行 <code>user_admin.php</code>，<code>get_page()</code> 返回 <code>&lt;b&gt;</code>"
 
 
 def test_go_headers_are_only_sent_to_opencode(monkeypatch):
@@ -624,16 +622,16 @@ def test_page_shows_the_label_next_to_the_source(tmp_path):
     text = BRIEFING.replace("**标签**", "**「可信度」** 多方印证。Lava、Red Hat 各自给出了依据。\n\n**标签**")
     text += "\n**「可信度」** 某个没见过的标签。说明。\n"
     source = briefing(tmp_path, "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 5, tzinfo=timezone.utc), text)
-    first, second = page_of(source, tmp_path).select("#news .text")
-    assert first.select_one(".meta .trust").get_text() == "多方印证" and first.get_text().count("多方印证") == 1
-    assert [h3.get_text() for h3 in first.select("h3")] == ["背景", "可信度"] and "各自给出了依据" in first.get_text()
-    assert second.find(class_="trust") is None and "某个没见过的标签" in second.get_text()
+    first, second = page_of(source, tmp_path).select("#news article")
+    assert first.select_one("summary i.backed").get_text() == "多方印证" and first.get_text().count("多方印证") == 1
+    assert [h5.get_text() for h5 in first.select("h5")] == ["背景", "可信度"] and "各自给出了依据" in first.get_text()
+    assert second.i is None and "某个没见过的标签" in second.get_text()
 
 
 def test_every_label_has_a_style():
     labels = {t[kind][0] for t in trust.TEXT.values() for kind in ("party", "confirmed", "outsider", "press", "forum", "unconfirmed", "disputed")}
-    assert labels == set(news_column.TRUST)
-    assert {t["title"] for t in trust.TEXT.values()} == news_column.TRUST_BLOCK
+    assert labels == set(news_section.TRUST)
+    assert {t["title"] for t in trust.TEXT.values()} == news_section.TRUST_BLOCK
 
 
 ARTICLE = """<header><img src="/hero.png"></header><article><p>short</p></article>
@@ -826,7 +824,7 @@ def test_page_shows_the_picture_and_its_source(tmp_path):
     (tmp_path / "images" / name).write_bytes(b"x")
     page = page_of(source, tmp_path)
     assert "img-src 'self'" in str(page)
-    first, second = page.select("#news .text")
+    first, second = page.select("#news article")
     image, credit = first.figure.img, first.figure.figcaption.a
     assert image["src"] == first.figure.a["href"] == f"images/{name}" and (image["width"], image["height"]) == ("1280", "640")
     assert image["alt"].startswith("速度_对比") and image["alt"].endswith('"图"')
@@ -842,7 +840,7 @@ def test_only_our_own_pictures_are_shown(tmp_path, name):
 
 
 def test_picture_titles_match_the_page():
-    assert set(pictures.TITLE.values()) == news_column.PICTURE_BLOCK
+    assert set(pictures.TITLE.values()) == news_section.PICTURE_BLOCK
 
 
 def test_cloudflare_leaves_package_versions_alone(tmp_path):
@@ -1122,17 +1120,16 @@ def test_page_shows_only_what_was_chosen_from_the_forums(forum_site):
     text = (forum_site / "index.html").read_text(encoding="utf-8")
     page = BeautifulSoup(text, "html.parser")
     assert text == (forum_site / "2026-12-29.html").read_text(encoding="utf-8")
-    assert "从 40 条新闻、10 个帖子里选出 5 条" in page.header.get_text() and "降薪" not in text
-    assert [h3.get_text() for h3 in page.select("#linuxdo .list > h3")] == ["AI 动态"] and len(page.select("#linuxdo details")) == 3
-    first = next(one for one in page.select("#linuxdo details") if one.summary.span.get_text() == "Codex 重置的消息")
-    assert first.summary.b.get_text() == "2"  # posts about it
-    assert first.h2.a["href"].endswith("Codex 又重置了") and "Linux.do 40 回复" in first.select_one(".meta").get_text()
-    assert [a.get_text() for a in first.select(".posts a")] == ["明天还重置吗"] and "另外 1 个" in first.h3.get_text()
-    assert len(page.find_all("script")) == 1 and not page.find(onclick=True)
-    assert "没有论坛汇总" in page.select_one("#nodeseek .list").get_text() and "没有挑选项目" in page.select_one("#projects .list").get_text()
+    assert "从 40 条新闻、10 个帖子里选出 5 条" in page.footer.get_text() and "降薪" not in text
+    assert [h3.get_text() for h3 in page.select("#linuxdo h3")] == ["AI 动态"] and len(page.select("#linuxdo article")) == 3
+    first = next(one for one in page.select("#linuxdo article") if one.h4.get_text() == "Codex 重置的消息")
+    assert first.h4.a["href"].endswith("Codex 又重置了")
+    assert first.summary.get_text() == "40 回复另外 1 个相关帖子" and [a.get_text() for a in first.select(".more a")] == ["明天还重置吗"]
+    assert not page.find("script") and not page.find(onclick=True)
+    assert "没有论坛汇总" in page.select_one("#nodeseek").get_text() and "没有挑选项目" in page.select_one("#projects").get_text()
 
 
-def test_each_forum_has_its_column(forum_site):
+def test_each_forum_has_its_section(forum_site):
     path = Path("data/forum/2026-12-29.json")
     day = json.loads(path.read_text(encoding="utf-8"))
     for topic, (part, category) in zip(day["topics"], [("NodeSeek", "security"), ("Linux.do", "security"), ("NodeSeek", "vps")]):
@@ -1140,15 +1137,15 @@ def test_each_forum_has_its_column(forum_site):
     path.write_text(json.dumps(day), encoding="utf-8")
     board.main()
     page = BeautifulSoup((forum_site / "index.html").read_text(encoding="utf-8"), "html.parser")
-    assert [[part.h2.contents[0], *(h3.get_text() for h3 in part.select(".list > h3"))] for part in page.select("#linuxdo, #nodeseek")] == [["Linux.do", "安全"], ["NodeSeek", "线路与机器", "安全"]]
+    assert [[h.get_text() for h in part.select("h2, h3")] for part in page.select("#linuxdo, #nodeseek")] == [["Linux.do", "安全"], ["NodeSeek", "线路与机器", "安全"]]
     ids = [tag["id"] for tag in page.find_all(id=True)]
-    assert len(ids) == len(set(ids)) and {a["href"][1:] for a in page.select(".sky > a, .jump a")} == set(ids)
+    assert len(ids) == len(set(ids)) and {a["href"][1:] for a in page.select(".jump a")} == set(ids)
 
 
 def test_only_some_of_many_posts_are_listed():
     posts = [forum_post(str(n), "", "news", 2, n) | {"id": n} for n in range(30)]
-    text = forum_column.entry_item({"title": "一件事", "summary": "", "category": "news"}, posts, "f1-1")["body"]
-    assert "另外 29 个相关帖子，列出 10 个" in text and text.count("<li>") == 10 and ">29</a>" in text
+    text = forum_section.entry_html({"title": "一件事", "summary": "", "category": "news"}, posts)
+    assert "另外 29 个相关帖子" in text and "还有 19 个说的是同一件事" in text and text.count("<a ") == 11 and ">29</a>" in text
 
 
 def test_a_day_without_an_issue_still_has_a_page(forum_site):
@@ -1156,7 +1153,7 @@ def test_a_day_without_an_issue_still_has_a_page(forum_site):
         os.utime(path, (0, 0))  # the briefing of an earlier day
     assert board.main() == 0
     page = BeautifulSoup((forum_site / "index.html").read_text(encoding="utf-8"), "html.parser")
-    assert page.title.get_text() == "Horizon 2026-12-29" and "日报没有生成" in page.select_one("#news .list").get_text() and page.select("#linuxdo details")
+    assert page.title.get_text() == "Horizon 2026-12-29" and "日报没有生成" in page.select_one("#news").get_text() and page.select("#linuxdo article")
 
 
 # --- GitHub projects -----------------------------------------------------------------------------
@@ -1345,11 +1342,11 @@ def test_page_says_how_each_project_was_found(monkeypatch, forum_site):
     assert board.main() == 0
     page = BeautifulSoup((forum_site / "index.html").read_text(encoding="utf-8"), "html.parser")
     part = page.select_one("#projects")
-    assert not part.find("script") and [h.text for h in part.select(".list > h3")] == ["逆向与安全", "硬件与新奇玩法"] and part.select_one(".text h2 a")["href"] == "https://github.com/a/one"
-    assert [one.get_text() for one in part.select("summary")][:2] == ["1.2万one <b>标题</b>", "2万two <b>标题</b>"]
-    assert part.select_one(".meta").get_text(" ").startswith("a/one ★ 1.2万 Rust 创建于 2026-12-20")
-    assert [one.get_text() for one in part.select(".found")] == ["y、x、w 等 4 人收藏", "Linux.do 讨论，GitHub 热榜", "圈内作者的新项目"]
-    assert "90 个项目" in page.header.get_text()
+    assert not part.find("script") and [h3.get_text() for h3 in part.select("h3")] == ["逆向与安全", "硬件与新奇玩法"]
+    assert part.h4.a["href"] == "https://github.com/a/one" and [h4.get_text() for h4 in part.select("h4")][:2] == ["one：<b>标题</b>", "two：<b>标题</b>"]
+    facts = [[fact.get_text() for fact in line.select("span")] for line in part.select(".facts")]
+    assert facts[0] == ["★ 1.2 万", "Rust", "创建于 2026-12-20", "y、x、w 等 4 人收藏"] and [line[-1] for line in facts[1:]] == ["Linux.do 讨论，GitHub 热榜", "圈内作者的新项目"]
+    assert "90 个项目" in page.footer.get_text()
 
 
 # --- WeChat accounts -----------------------------------------------------------------------------

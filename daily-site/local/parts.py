@@ -1,6 +1,6 @@
-"""What the columns of the page have in common, see board.py.
+"""What the sections of the page have in common, see board.py.
 
-A column is {"id", "name", "note", "groups"}: groups are (name, items), and an item is what item() returns.
+A section is {"id", "name", "count", "groups"}, and a group is (name, HTML of its articles).
 """
 import html
 from datetime import timedelta, timezone
@@ -9,12 +9,15 @@ SHANGHAI = timezone(timedelta(hours=8))
 WEEKDAYS = "一二三四五六日"
 
 
-def link(url: str, text: str, kind: str = "") -> str:
-    kind = f' class="{kind}"' if kind else ""
-    return f'<a{kind} href="{html.escape(url)}" rel="noopener noreferrer">{html.escape(text)}</a>'
+def link(url: str, text: str) -> str:
+    return f'<a href="{html.escape(url)}" rel="noopener noreferrer">{html.escape(text)}</a>'
 
 
-def item(anchor: str, number: str, height: float, title: str, body: str, level: int = 0) -> dict:
-    """`number` stands before the title, `height` (0 to 1) is how high the item rises above the horizon.
-    `title` and `body` are HTML. The higher the level, the larger the title."""
-    return {"id": anchor, "number": number, "height": min(1, max(.06, height)), "title": title, "body": body, "level": level}
+def article(title: str, lead: str, facts: list[str], more: str = "", unfold: str = "", level: int = 0) -> str:
+    """Title, text, and a line of facts; `more` opens with that line, which then ends in `unfold`. All of it is HTML.
+    The higher the level, the larger the title."""
+    line = "".join(f"<span>{fact}</span>" for fact in facts if fact)
+    end = f'<p class="facts">{line}</p>' if line else ""
+    if more:
+        end = f'<details><summary>{line}<b>{unfold}</b></summary><div class="more">{more}</div></details>'
+    return f'<article class="l{level}"><h4>{title}</h4>{lead}{end}</article>'
