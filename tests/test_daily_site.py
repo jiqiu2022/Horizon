@@ -6,6 +6,7 @@ import inspect
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -830,37 +831,46 @@ def test_forum_posts_are_read_from_the_feeds(tmp_path):
     assert (second["site"], second["text"], second["replies"]) == ("NodeSeek", "年付 9 刀", None)
 
 
-def forum_post(section: str, title: str, about: str, category: str, replies: int | None = 0) -> dict:
-    return {"site": "Linux.do", "section": section, "title": title, "url": f"https://linux.do/t/topic/{title}", "text": title,
-            "time": "2026-12-29T02:00:00+00:00", "replies": replies, "answer": {"about": about, "category": category}}
+def forum_post(title: str, about: str, category: str, value: int = 2, replies: int | None = 0) -> dict:
+    return {"site": "Linux.do", "section": "搞七捻三", "title": title, "url": f"https://linux.do/t/topic/{title}", "text": title,
+            "time": "2026-12-29T02:00:00+00:00", "replies": replies, "answer": {"about": about, "category": category, "value": value}}
 
 
 class ForumAI:
     """Answers like the model, from what each post says about itself. `fail` names the steps that go wrong."""
 
-    def __init__(self, posts: list[dict], fail: tuple = (), same: tuple = ()):
+    def __init__(self, posts: list[dict], fail: tuple = (), same: tuple = (), empty: tuple = ()):
         self.config = AIConfig(provider="openai", model="m", api_key_env="K")
-        self.posts, self.fail, self.same, self.asked = posts, fail, same, set()
+        self.posts, self.fail, self.same, self.empty, self.asked, self.told = posts, fail, same, empty, set(), {}
 
     async def complete(self, system: str, user: str, **_) -> str:
-        step = next(name for name in ("LABEL", "FIND", "MERGE", "ASSIGN", "CHECK") if getattr(forum, name) == system)
+        step = next(name for name in ("LABEL", "FIND", "MERGE", "ASSIGN", "CHECK", "CHOOSE", "WRITE") if getattr(forum, name) == system)
         self.asked.add(step)
+        self.told[step] = user
         if step in self.fail:
             return "sorry"
         about = lambda post: post["answer"]["about"]
         shown = [post for post in self.posts if post["title"] in user]
+        numbered = [line.split(". ", 1) for line in user.split("\n") if re.match(r"\d+\. ", line)]
         if step == "LABEL":
             answer = {"posts": [{"id": post["id"], "gist": "一句话", **post["answer"]} for post in shown]}
         elif step == "FIND":
             names = {about(post) for post in shown if about(post)}
             answer = {"topics": [{"name": name, "ids": [post["id"] for post in shown if about(post) == name] + [999]} for name in sorted(names)]}
         elif step == "MERGE":
-            lines = [line for line in user.split("\n") if any(name in line for name in self.same)]
-            answer = {"topics": [{"name": self.same[0], "parts": [int(line.split(".")[0]) for line in lines]}] if lines else []}
+            answer = {"topics": []}
         elif step == "ASSIGN":
             answer = {"posts": {}}
+        elif step == "CHECK":
+            answer = {"title": about(shown[0]), "summary": "大家都在说。", "keep": [post["id"] for post in shown]}
+        elif step == "CHOOSE":  # everything, with those in `same` as one entry, and some numbers that do not exist
+            together = [int(n) for n, text in numbered if any(name in text for name in self.same)]
+            alone = [[int(n)] for n, _ in numbered if int(n) not in together]
+            answer = {"entries": [{"name": "一件事", "category": "ai-news", "parts": group + [999]} for group in [together, *alone] if group]
+                      + [{"name": "又一次", "category": "ai-news", "parts": [1]}, {"name": "没有的分类", "category": "life", "parts": [2]}]}
         else:
-            answer = {"title": about(shown[0]), "summary": "大家都在说。", "category": shown[0]["answer"]["category"], "keep": [post["id"] for post in shown]}
+            answer = {"title": f"{about(shown[0])}的消息", "summary": "写好了。", "keep": [post["id"] for post in shown],
+                      "useful": about(shown[0]) not in self.empty}
         return json.dumps(answer, ensure_ascii=False)
 
 
@@ -869,32 +879,61 @@ def forum_day(monkeypatch):
     async def no_wait(_):
         return None
     monkeypatch.setattr(forum.asyncio, "sleep", no_wait)
-    posts = [forum_post("开发调优", "Codex 又重置了", "Codex 重置", "ai-account", 40), forum_post("搞七捻三", "Tibo 发糖", "Codex 重置", "ai-account", 3),
-             forum_post("前沿快讯", "微信测试云备份", "微信云备份", "news", 5), forum_post("前沿快讯", "聊天记录能备份了", "微信云备份", "news", 9),
-             forum_post("福利羊毛", "送一个月会员", "某会员", "ai-deal", 7), forum_post("非我莫属", "公司降薪", "降薪", "life", 90),
-             forum_post("非我莫属", "我也降薪", "降薪", "life", 2)]
-    return posts, lambda **options: asyncio.run(forum.sort_posts(ForumAI(posts, **options), posts, say=lambda _: None))
+    posts = [forum_post("Codex 又重置了", "Codex 重置", "ai-news", 3, 40), forum_post("明天还重置吗", "Codex 重置", "ask", 0, 3),
+             forum_post("微信测试云备份", "微信云备份", "news", 1, 5), forum_post("聊天记录能备份了", "微信云备份", "news", 2, 9),
+             forum_post("每天送额度", "某额度", "ai-deal", 2, 7), forum_post("随便说说", "某工具", "project", 1, 80),
+             forum_post("公司降薪", "降薪", "life", 0, 90), forum_post("我也降薪", "降薪", "life", 3, 2),
+             forum_post("买哪台", "某机器", "ask", 0, 1), forum_post("买这台吗", "某机器", "ask", 0, 1)]
+    return posts, lambda before=(), **options: asyncio.run(forum.sort_posts(ForumAI(posts, **options), posts, say=lambda _: None, before=before))
 
 
-def test_posts_about_the_same_thing_come_together(forum_day):
+def chosen(day: dict) -> dict[str, list[int]]:
+    return {topic["title"]: topic["posts"] for topic in day["topics"]}
+
+
+def test_only_what_is_useful_is_chosen_and_each_thing_once(forum_day):
     posts, sort = forum_day
-    day = sort()
-    assert {topic["title"]: sorted(topic["posts"]) for topic in day["topics"]} == {"Codex 重置": [1, 2], "微信云备份": [3, 4]}  # personal stories stay apart
-    assert len(day["posts"]) == 7 and [post["gist"] for post in posts[4:]] == ["一句话", "", ""]
+    # The best post comes first. Thin posts, personal stories, and topics made of questions only are no candidates.
+    assert chosen(sort()) == {"Codex 重置的消息": [1, 2], "微信云备份的消息": [4, 3], "某额度的消息": [5]}
+    assert [post["value"] for post in posts] == [3, 0, 1, 2, 2, 1, 0, 0, 0, 0]
 
 
-def test_topics_with_two_names_become_one(forum_day):
-    _, sort = forum_day
-    topics = sort(same=("Codex 重置", "微信云备份"))["topics"]
-    assert len(topics) == 1 and sorted(topics[0]["posts"]) == [1, 2, 3, 4]
+def test_the_editor_puts_topics_and_posts_together(forum_day):
+    topics = forum_day[1](same=("Codex 重置", "每天送额度"))["topics"]
+    assert [topic["posts"] for topic in topics] == [[1, 5, 2], [4, 3]] and topics[0]["category"] == "ai-news"
 
 
-@pytest.mark.parametrize("step", ["FIND", "MERGE", "ASSIGN", "CHECK"])
-def test_a_failed_step_never_loses_a_post(forum_day, step):
-    posts, sort = forum_day
-    day = sort(fail=(step,))
-    assert len(day["posts"]) == 7 and all(post["category"] in forum.CATEGORIES for post in posts)
-    assert len(day["topics"]) == (0 if step in ("FIND", "CHECK") else 2)
+def test_an_entry_with_nothing_in_it_is_dropped(forum_day):
+    assert set(chosen(forum_day[1](empty=("某额度",)))) == {"Codex 重置的消息", "微信云备份的消息"}
+
+
+def test_the_editor_knows_the_last_digest(forum_day):
+    posts, _ = forum_day
+    usual, editor = ForumAI(posts), ForumAI(posts)
+    asyncio.run(forum.sort_posts(usual, posts, say=lambda _: None, editor=editor, before=[{"title": "昨天的事", "summary": "说过了"}]))
+    assert editor.asked == {"CHOOSE"} and "CHOOSE" not in usual.asked
+    assert "# The last digest\n\n- 昨天的事: 说过了\n\n# Candidates" in editor.told["CHOOSE"]
+
+
+def test_the_last_digest_is_that_of_an_earlier_day(tmp_path, monkeypatch):
+    monkeypatch.setattr(forum, "OUT", tmp_path)
+    assert forum.last_digest("2026-12-30") == []
+    for day in ("2026-12-28", "2026-12-29", "2026-12-30"):  # the page of today may be made again
+        (tmp_path / f"{day}.json").write_text(json.dumps({"topics": [{"title": day, "summary": ""}]}), encoding="utf-8")
+    assert forum.last_digest("2026-12-30") == [{"title": "2026-12-29", "summary": ""}]
+
+
+@pytest.mark.parametrize(("step", "titles"), [
+    ("FIND", {"Codex 重置的消息", "微信云备份的消息", "某额度的消息"}), ("MERGE", {"Codex 重置的消息", "微信云备份的消息", "某额度的消息"}),
+    ("ASSIGN", {"Codex 重置的消息", "微信云备份的消息", "某额度的消息"}), ("CHECK", {"Codex 重置的消息", "微信云备份的消息", "某额度的消息"}),
+    ("WRITE", {"Codex 重置", "微信云备份", "每天送额度"})])
+def test_a_failed_step_does_not_lose_the_day(forum_day, step, titles):
+    assert set(chosen(forum_day[1](fail=(step,)))) == titles
+
+
+def test_without_an_editor_there_is_no_overview(forum_day):
+    with pytest.raises(SystemExit, match="nothing was chosen"):
+        forum_day[1](fail=("CHOOSE",))
 
 
 def test_without_the_ai_there_is_no_overview(forum_day):
@@ -902,26 +941,28 @@ def test_without_the_ai_there_is_no_overview(forum_day):
         forum_day[1](fail=("LABEL",))
 
 
-@pytest.mark.parametrize(("judge_fails", "answered"), [(False, {"MERGE", "CHECK"}), (True, set())])
-def test_another_model_merges_and_checks_while_it_answers(forum_day, judge_fails, answered):
+@pytest.mark.parametrize("fails", [False, True])
+def test_other_models_judge_and_edit_while_they_answer(forum_day, fails):
     posts, _ = forum_day
-    usual, judge = ForumAI(posts), ForumAI(posts, fail=("MERGE", "CHECK") if judge_fails else ())
-    said = []
-    day = asyncio.run(forum.sort_posts(usual, posts, say=said.append, judge=judge))
-    assert len(day["topics"]) == 2 and not judge.asked & {"LABEL", "FIND", "ASSIGN"}
-    assert answered == {"MERGE", "CHECK"} - usual.asked
-    assert ("did not answer" in said[-1]) is judge_fails
+    theirs, said = {"MERGE", "CHECK", "WRITE"}, []
+    usual, judge, editor = ForumAI(posts), ForumAI(posts, fail=tuple(theirs) if fails else ()), ForumAI(posts, fail=("CHOOSE",) if fails else ())
+    day = asyncio.run(forum.sort_posts(usual, posts, say=said.append, judge=judge, editor=editor))
+    assert len(day["topics"]) == 3 and editor.asked == {"CHOOSE"}
+    assert judge.asked == theirs | ({"CHOOSE"} if fails else set())  # the judge stands in for the editor
+    assert usual.asked & (theirs | {"CHOOSE"}) == (theirs if fails else set())
+    assert ("another model did it" in said[-1]) is fails
 
 
-def test_the_second_model_is_only_used_where_it_exists():
+def test_the_other_models_are_only_used_where_they_exist():
     go = AIConfig(provider="openai", model="deepseek-v4.1-flash", api_key_env="K", base_url="https://opencode.ai/inference/go/openai/v1", extra_body={"a": 1})
-    judge = forum.judge_config(go)
+    judge, editor = forum.expert(go, forum.JUDGES), forum.expert(go, forum.EDITORS)
     assert (judge.model, judge.extra_body, judge.api_key_env) == ("muse-ember-1.1", {"reasoning_effort": "minimal"}, "K") and go.extra_body == {"a": 1}
-    assert forum.judge_config(AIConfig(provider="openai", model="m", api_key_env="K")) is None
+    assert (editor.model, editor.extra_body) == ("kimi-k3.2-flash", {"reasoning_effort": "low"})
+    assert forum.expert(AIConfig(provider="openai", model="m", api_key_env="K"), forum.JUDGES) is None
 
 
 def test_a_topic_lost_in_a_wrong_merge_is_found_again(forum_day, monkeypatch):
-    posts = [forum_post("搞七捻三", f"{name} {n}", name, "news", 9 - n) for name in ("微信云备份", "国补取消") for n in range(4)]
+    posts = [forum_post(f"{name} {n}", name, "news", 2, 9 - n) for name in ("微信云备份", "国补取消") for n in range(4)]
     for number, post in enumerate(posts, start=1):
         post |= {"id": number}
 
@@ -952,8 +993,8 @@ def test_requests_with_different_settings_do_not_mix():
     assert (quick.config.extra_body, careful.config.extra_body, desk.client.config.extra_body) == (forum.QUICK, forum.CAREFUL, None)
 
 
-def test_every_section_has_a_known_category():
-    assert set(forum.BY_SECTION.values()) | forum.APART <= set(forum.CATEGORIES)
+def test_what_is_shown_and_what_is_skipped_do_not_overlap():
+    assert not forum.CATEGORIES.keys() & forum.SKIPPED.keys() and forum.APART < forum.SKIPPED.keys()
 
 
 @pytest.fixture
@@ -969,16 +1010,24 @@ def forum_site(tmp_path, monkeypatch, forum_day):
     return tmp_path / "data/html"
 
 
-def test_forum_page_shows_every_post_once(forum_site):
+def test_forum_page_shows_only_what_was_chosen(forum_site):
     forum_page.main()
     text = (forum_site / "forum.html").read_text(encoding="utf-8")
     page = BeautifulSoup(text, "html.parser")
     assert text == (forum_site / "forum-2026-12-29.html").read_text(encoding="utf-8")
-    assert len(page.select(".posts li")) == 7 and not page.find("script") and not page.find(onclick=True)
-    assert [h2.contents[0] for h2 in page.select("h2")] == ["聊得最多", "AI 羊毛", "新闻资讯", "AI 账号与额度", "职场与生活"]
-    assert [a.get_text() for a in page.select(".hot a")] == ["Codex 重置", "微信云备份"]  # as many posts, more replies
-    assert all(page.find(id=a["href"][1:]) for a in page.select(".hot a, nav a"))
-    assert page.select_one("#life").parent.find("details")  # personal posts need a click
+    assert "10 个帖子里选出 3 条" in page.header.get_text() and "降薪" not in text
+    assert [h2.get_text() for h2 in page.select("h2")] == ["AI 动态"] and len(page.select("article")) == 3
+    first = next(article for article in page.select("article") if article.h3.get_text() == "Codex 重置的消息")
+    assert first.h3.a["href"].endswith("Codex 又重置了") and first.select_one(".from").get_text() == "Linux.do 40 回复"
+    assert [a.get_text() for a in first.select(".posts a")] == ["明天还重置吗"] and "另外 1 个" in first.summary.get_text()
+    assert not page.find("script") and not page.find(onclick=True)
+    assert all(page.find(id=a["href"][1:]) for a in page.select("nav a"))
+
+
+def test_forum_page_lists_only_some_of_many_posts():
+    posts = [forum_post(str(n), "", "news", 2, n) | {"id": n} for n in range(30)]
+    text = forum_page.entry_html({"title": "一件事", "summary": ""}, posts, "t1")
+    assert "另外 29 个相关帖子，列出 10 个" in text and text.count("<li>") == 10 and ">29</a>" in text
 
 
 def test_issue_archive_and_forum_page_link_to_each_other(forum_site):
