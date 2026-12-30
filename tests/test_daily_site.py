@@ -840,10 +840,11 @@ class ForumAI:
 
     def __init__(self, posts: list[dict], fail: tuple = (), same: tuple = ()):
         self.config = AIConfig(provider="openai", model="m", api_key_env="K")
-        self.posts, self.fail, self.same = posts, fail, same
+        self.posts, self.fail, self.same, self.asked = posts, fail, same, set()
 
     async def complete(self, system: str, user: str, **_) -> str:
         step = next(name for name in ("LABEL", "FIND", "MERGE", "ASSIGN", "CHECK") if getattr(forum, name) == system)
+        self.asked.add(step)
         if step in self.fail:
             return "sorry"
         about = lambda post: post["answer"]["about"]
@@ -899,6 +900,50 @@ def test_a_failed_step_never_loses_a_post(forum_day, step):
 def test_without_the_ai_there_is_no_overview(forum_day):
     with pytest.raises(SystemExit, match="could not sort"):
         forum_day[1](fail=("LABEL",))
+
+
+@pytest.mark.parametrize(("judge_fails", "answered"), [(False, {"MERGE", "CHECK"}), (True, set())])
+def test_another_model_merges_and_checks_while_it_answers(forum_day, judge_fails, answered):
+    posts, _ = forum_day
+    usual, judge = ForumAI(posts), ForumAI(posts, fail=("MERGE", "CHECK") if judge_fails else ())
+    said = []
+    day = asyncio.run(forum.sort_posts(usual, posts, say=said.append, judge=judge))
+    assert len(day["topics"]) == 2 and not judge.asked & {"LABEL", "FIND", "ASSIGN"}
+    assert answered == {"MERGE", "CHECK"} - usual.asked
+    assert ("did not answer" in said[-1]) is judge_fails
+
+
+def test_the_second_model_is_only_used_where_it_exists():
+    go = AIConfig(provider="openai", model="deepseek-v4.1-flash", api_key_env="K", base_url="https://opencode.ai/inference/go/openai/v1", extra_body={"a": 1})
+    judge = forum.judge_config(go)
+    assert (judge.model, judge.extra_body, judge.api_key_env) == ("muse-ember-1.1", {"reasoning_effort": "minimal"}, "K") and go.extra_body == {"a": 1}
+    assert forum.judge_config(AIConfig(provider="openai", model="m", api_key_env="K")) is None
+
+
+def test_a_topic_lost_in_a_wrong_merge_is_found_again(forum_day, monkeypatch):
+    posts = [forum_post("搞七捻三", f"{name} {n}", name, "news", 9 - n) for name in ("微信云备份", "国补取消") for n in range(4)]
+    for number, post in enumerate(posts, start=1):
+        post |= {"id": number}
+
+    async def check(desk, group):  # keeps the posts about what the first one is about
+        kept = [post["id"] for post in group if post["answer"]["about"] == group[0]["answer"]["about"]]
+        return {"title": group[0]["answer"]["about"], "posts": kept} if len(kept) > 1 else None
+
+    monkeypatch.setattr(forum, "check", check)
+    find = lambda *numbers: asyncio.run(forum.check_all(None, [[posts[n - 1] for n in numbers]]))
+    assert [topic["posts"] for topic in find(1, 2, 3, 4, 5, 6, 7)] == [[1, 2, 3, 4], [5, 6, 7]]
+    assert [topic["posts"] for topic in find(1, 2, 3, 4, 5, 6)] == [[1, 2, 3, 4]]  # two are too few to be sure
+
+
+def test_two_looks_at_the_topics_are_joined():
+    class Judge:
+        async def judged(self, model, system, user, effort=None):
+            lines = user.split("\n")
+            number = lambda name: next(int(line.split(".")[0]) for line in lines if line.endswith(name))
+            pairs = [("B", "D")] if lines[0].endswith("D") else [("A", "C"), ("C", "D")]  # in the order given, and by name
+            return model(topics=[{"name": a + b, "parts": [number(a), number(b), 99]} for a, b in pairs] + [{"name": "alone", "parts": [number("A")]}])
+
+    assert asyncio.run(forum.same_topics(Judge(), ["D", "B", "C", "A"])) == [("BD", [0, 1, 2, 3])]
 
 
 def test_requests_with_different_settings_do_not_mix():

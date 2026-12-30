@@ -8,7 +8,8 @@ Runs inside the Horizon container and writes data/forum/YYYY-MM-DD.json, which f
 3. Merge: topics from different parts that are the same thing become one.
 4. Assign: posts without a topic are compared with the final list, so that none is missed in step 2.
 5. Check: for each topic the AI reads its posts again, drops those about something else, and writes a
-   title and a summary. Topics that now turn out to be the same are merged too.
+   title and a summary. Those left out get a second look together, and topics that now turn out to be the
+   same are merged too.
 
 A post is never lost. When the AI fails on one, it keeps the category of its forum section and stands alone.
 """
@@ -24,6 +25,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, ValidationError
@@ -36,11 +38,17 @@ HOURS, KEEP_DAYS = 24, 30
 OUT = Path("data/forum")
 AT_ONCE = 12
 LABEL_BATCH, FIND_BATCH, ASSIGN_BATCH = 20, 60, 60
-# How much the model thinks before it answers. Sorting needs none of it; merging and checking need a little.
+# How much the model thinks before it answers. Sorting needs none of it, checking a little. Merging must not think:
+# on a list of 200 topics it compared every pair until it was cut off.
 QUICK, CAREFUL = {"thinking": {"type": "disabled"}}, {"reasoning_effort": "low"}
+# Who merges and checks, by the host of the model in config.json. Given the same 215 topics in five orders, Muse Ember
+# merged hardly any wrong ones (0 to 5 pairs), DeepSeek V4.1 Flash up to 33 and Hy4.1 flash up to 23. For sorting posts it
+# is no better and costs more. Elsewhere, and when it does not answer, the model in config.json does everything.
+JUDGES = {"opencode.ai": ("muse-ember-1.1", {"reasoning_effort": "minimal"})}
 LABEL_CHARS, CHECK_CHARS = 500, 300
 MAX_TOKENS, QUICK_TOKENS, SECONDS = 16000, 6000, 120  # per request; a sorted batch needs 3000 at most, so more is a runaway answer
 MOST_CHECKED = 40  # posts of one topic the AI reads again at a time
+LEFT = 3  # this many posts left out of a topic are looked at once more
 
 CATEGORIES = {
     "ai-deal": ("AI 羊毛", "free or cheaper AI: credits, trials, memberships, API keys, giveaways, discounts for AI products"),
@@ -198,14 +206,26 @@ def read_feed(path: Path) -> list[dict]:
 class Desk:
     """Sends requests, a few at once, and checks the answers."""
 
-    def __init__(self, client):
-        self.client, self.limit, self.failed = client, asyncio.Semaphore(AT_ONCE), 0
+    def __init__(self, client, judge=None):
+        self.client, self.judge, self.limit = client, judge, asyncio.Semaphore(AT_ONCE)
+        self.failed, self.refused = 0, Counter()
 
     def thinking(self, effort: dict):
         """The same client with another setting for how much the model thinks."""
         client = copy.copy(self.client)
         client.config = client.config.model_copy(update={"extra_body": (client.config.extra_body or {}) | effort or None})
         return client
+
+    async def judged(self, model: type[BaseModel], system: str, user: str, effort: dict = QUICK):
+        """Ask the judge, or the usual model with this setting when there is none or it does not answer."""
+        if self.judge:
+            try:
+                async with self.limit:
+                    answer = await asyncio.wait_for(self.judge.complete(system=system, user=user, temperature=0, max_tokens=MAX_TOKENS), SECONDS)
+                return model.model_validate(parse_json_response(answer))
+            except Exception as exc:
+                self.refused[type(exc).__name__] += 1
+        return await self.ask(model, system, user, effort)
 
     async def ask(self, model: type[BaseModel], system: str, user: str, effort: dict = QUICK):
         most = QUICK_TOKENS if effort is QUICK else MAX_TOKENS
@@ -277,14 +297,20 @@ async def same_topics(desk: Desk, lines: list[str]) -> list[tuple[str, list[int]
     """Which of these topics are one: a name and their places in the list."""
     if len(lines) < 2:
         return []
-    answer = await desk.ask(Merges, MERGE, "\n".join(f"{n}. {text}" for n, text in enumerate(lines, start=1)), CAREFUL)
-    used, groups = set(), []
-    for merge in answer.topics if answer else []:
-        places = [n - 1 for n in dict.fromkeys(merge.parts) if 1 <= n <= len(lines) and n - 1 not in used]
-        if len(places) > 1:
-            used.update(places)
-            groups.append((merge.name.strip(), places))
-    return groups
+
+    async def look(order: list[int]) -> list[tuple[str, set[int]]]:
+        answer = await desk.judged(Merges, MERGE, "\n".join(f"{n}. {lines[place]}" for n, place in enumerate(order, start=1)))
+        found = [(merge.name.strip(), {order[n - 1] for n in merge.parts if 1 <= n <= len(order)}) for merge in (answer.topics if answer else [])]
+        return [(name, places) for name, places in found if len(places) > 1]
+
+    # What it finds depends a little on the order, so it looks twice, the second time with similar names side by side.
+    every = range(len(lines))
+    looks = await asyncio.gather(look(list(every)), look(sorted(every, key=lambda place: lines[place].lower())))
+    groups: list[tuple[str, set[int]]] = []
+    for name, places in (group for one in looks for group in one):
+        joined = [group for group in groups if group[1] & places] + [(name, places)]
+        groups = [group for group in groups if group not in joined] + [(joined[0][0], set().union(*(group[1] for group in joined)))]
+    return [(name, sorted(places)) for name, places in groups]
 
 
 async def merge_found(desk: Desk, topics: list[dict], posts: list[dict]) -> list[dict]:
@@ -329,7 +355,7 @@ async def check(desk: Desk, posts: list[dict]) -> dict | None:
     for batch in parts(posts, MOST_CHECKED):
         head = f"The topic so far: {first.title}. {first.summary}\n\n" if first else ""
         listed = "\n\n".join(f"## {post['id']}\nTitle: {post['title']}\nText: {post['text'][:CHECK_CHARS] or '(none)'}" for post in batch)
-        answer = await desk.ask(Checked, CHECK, head + listed, CAREFUL)
+        answer = await desk.judged(Checked, CHECK, head + listed, CAREFUL)
         if answer is None:
             break
         first = first or answer
@@ -340,8 +366,18 @@ async def check(desk: Desk, posts: list[dict]) -> dict | None:
     return {"title": first.title.strip(), "summary": first.summary.strip(), "category": category, "posts": [post["id"] for post in kept]}
 
 
-async def sort_posts(client, posts: list[dict], say=print) -> dict:
-    desk, start = Desk(client), time.monotonic()
+async def check_all(desk: Desk, groups: list[list[dict]]) -> list[dict]:
+    """Check every group. What a check leaves out may be a topic of its own, put here by a wrong merge."""
+    groups = [group for group in groups if len(group) > 1]
+    checked = await asyncio.gather(*(check(desk, group) for group in groups))
+    kept = {i for topic in checked if topic for i in topic["posts"]}
+    left = [rest for group, topic in zip(groups, checked) if topic and len(rest := [post for post in group if post["id"] not in kept]) >= LEFT]
+    second = await asyncio.gather(*(check(desk, rest) for rest in left))
+    return [topic for topic in checked if topic] + [topic for topic in second if topic and len(topic["posts"]) >= LEFT]
+
+
+async def sort_posts(client, posts: list[dict], say=print, judge=None) -> dict:
+    desk, start = Desk(client, judge), time.monotonic()
     for number, post in enumerate(posts, start=1):
         post["id"] = number
     await label(desk, posts)
@@ -356,12 +392,19 @@ async def sort_posts(client, posts: list[dict], say=print) -> dict:
     for topic in sorted(found, key=lambda topic: -len(topic["ids"])):  # a post belongs to one topic only
         groups.append([by_id[i] for i in sorted(topic["ids"] - taken)])
         taken |= topic["ids"]
-    checked = await asyncio.gather(*(check(desk, group) for group in groups if len(group) > 1))
-    topics = await merge_checked(desk, [topic for topic in checked if topic], by_id)
+    topics = await merge_checked(desk, await check_all(desk, groups), by_id)
     topics = [topic for topic in topics if topic["category"] not in APART]
     say(f"Forum: {len(found)} topics found, {len(topics)} kept with {sum(len(topic['posts']) for topic in topics)} posts, "
         f"{desk.failed} requests failed, {time.monotonic() - start:.0f}s in all")
+    if desk.refused:
+        say(f"Forum: {judge.config.model} did not answer {desk.refused.total()} requests ({dict(desk.refused)}), {client.config.model} did")
     return {"posts": posts, "topics": topics}
+
+
+def judge_config(ai):
+    """The settings of the model that merges and checks, or None when the usual one does."""
+    model, effort = JUDGES.get(urlsplit(getattr(ai, "base_url", None) or "").hostname, (None, None))
+    return ai.model_copy(update={"model": model, "extra_body": effort}) if model else None
 
 
 def main() -> None:
@@ -378,7 +421,8 @@ def main() -> None:
     posts = [post for feed in feeds if feed.exists() for post in read_feed(feed) if post["time"] > since]
     if not posts:
         raise SystemExit("Forum: no posts")
-    result = asyncio.run(sort_posts(create_ai_client(config.ai), posts))
+    judge = judge_config(config.ai)
+    result = asyncio.run(sort_posts(create_ai_client(config.ai), posts, judge=judge and create_ai_client(judge)))
     usage = get_usage_snapshot()
     print(f"Forum: {usage.total_input_tokens + usage.total_output_tokens:,} tokens (in: {usage.total_input_tokens:,}, out: {usage.total_output_tokens:,})")
     now = datetime.now(SHANGHAI)
