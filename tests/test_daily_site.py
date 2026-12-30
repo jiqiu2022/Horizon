@@ -12,6 +12,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
+from html import escape as html_escape
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -286,7 +287,7 @@ def test_example_config_is_valid():
     config = Config.model_validate(json.loads((SITE / "config.example.json").read_text(encoding="utf-8")))
     registry = ProfileRegistry.from_config(config, base_dir=ROOT)
     registry.validate_config(config)
-    assert "cn-forum" in {source.profile for source in config.sources.rss}
+    assert "cn-forum" in [source.profile for source in config.sources.rss]
 
 
 def news(url: str, content: str | None = None, **kwargs) -> ContentItem:
@@ -1135,3 +1136,247 @@ def test_forum_page_of_a_day_without_an_issue(forum_site):
 def test_issue_without_a_forum_page_has_no_link_to_it(forum_site):
     make_html.main()
     assert "forum-" not in "".join((forum_site / name).read_text(encoding="utf-8") for name in ("index.html", "archive.html"))
+
+
+# --- GitHub projects -----------------------------------------------------------------------------
+
+import collect_github as hub  # noqa: E402
+import collect_wechat as wechat_feeds  # noqa: E402
+import projects as chooser  # noqa: E402
+import projects_page  # noqa: E402
+
+NOW = datetime(2026, 12, 30, 12, tzinfo=timezone.utc)
+
+
+def on_github(name: str, stars: int = 50, created: str = "2026-12-20T00:00:00Z", **more) -> dict:
+    return {"full_name": name, "description": f"about {name}", "stargazers_count": stars, "language": "C", "created_at": created, "pushed_at": created,
+            "topics": [], "fork": False, "archived": False, "license": None, "owner": {"login": name.split("/")[0], "type": "User"}} | more
+
+
+class FakeGithub:
+    """`stars` and `follows` by person, and the projects a search can find. Allows `most` requests."""
+
+    def __init__(self, stars=None, follows=None, repos=(), most=999):
+        self.stars, self.follows, self.repos, self.most, self.asked = stars or {}, follows or {}, {r["full_name"].lower(): r for r in repos}, most, []
+
+    def get(self, path, **params):
+        if len(self.asked) >= self.most:
+            raise hub.Enough("core")
+        self.asked.append(params.get("q", path))
+        if path.startswith("search/"):
+            assert len(params["q"]) <= 256
+            names = re.findall(r"(repo|user):(\S+)", params["q"])
+            return {"items": [r for key, r in self.repos.items() if any(value.lower() in (key, key.split("/")[0]) for _, value in names)]}
+        _, name, what = path.split("/")
+        if what == "following":
+            return [{"login": other} for other in self.follows.get(name, [])]
+        return [{"starred_at": at, "repo": repo} for repo, at in self.stars[name]] if name in self.stars else None
+
+    def pages(self, path, most=20):
+        return self.get(path) or []
+
+    each = hub.Github.each
+
+
+@pytest.fixture
+def circle(tmp_path, monkeypatch):
+    for name, path in {"STATE": "state/github.json", "OUT": "feeds/github.json", "POSTS": "feeds/linuxdo-all.xml", "PAGES": "data/projects"}.items():
+        monkeypatch.setattr(hub, name, tmp_path / path)
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "data/projects").mkdir()
+    monkeypatch.setattr(hub, "trending", lambda *_: None)
+    recent, old = "2026-12-29T08:00:00Z", "2026-12-01T08:00:00Z"
+    tool, mine, dull, fork = on_github("maker/tool"), on_github("author/library", created="2020-01-01T00:00:00Z"), on_github("x/dull"), on_github("x/copy", fork=True)
+    github = FakeGithub(
+        stars={"me": [(mine, old)], "ann": [(tool, recent), (mine, recent), (dull, old), (fork, recent)], "bob": [(tool, recent)], "cat": [], "author": [], "friend": [(tool, recent)]},
+        follows={"me": ["ann", "bob", "cat"], "ann": ["friend", "stranger"], "bob": ["friend", "me"], "cat": ["friend"]},
+        repos=[tool, on_github("author/new", stars=9), on_github("author/empty", stars=1), on_github("poster/thing", stars=3), on_github("me/own")])
+    return tmp_path, github, hub.load("me")
+
+
+def test_the_circle_grows_from_follows_stars_and_shared_follows(circle):
+    _, github, state = circle
+    hub.run(state, github, NOW)
+    assert {name: person["why"] for name, person in state["people"].items()} == {
+        "ann": "follow", "bob": "follow", "cat": "follow", "author": "author", "friend": "friend"}  # not "me", and not "stranger" with one follower
+
+
+def test_candidates_are_what_the_circle_points_to(circle):
+    _, github, state = circle
+    found = hub.run(state, github, NOW)
+    assert [one["name"] for one in found] == ["maker/tool", "author/new"]  # not: starred by me, a fork, starred long ago, or without stars
+    assert found[0]["by"] == {"ann": "follow", "bob": "follow", "friend": "friend"} and found[1]["author"] == "author"
+
+
+def test_projects_linked_in_the_forum_are_candidates(circle):
+    folder, github, state = circle
+    post = "<item><title>我写了个工具</title><link>https://linux.do/t/topic/1</link><description>https://github.com/poster/thing.git，和 https://github.com/topics/x https://github.com/no/such</description></item>"
+    (folder / "feeds/linuxdo-all.xml").write_text(f"<rss><channel>{post}</channel></rss>", encoding="utf-8")
+    thing = next(one for one in hub.run(state, github, NOW) if one["name"] == "poster/thing")
+    assert [thread["url"] for thread in thing["threads"]] == ["https://linux.do/t/topic/1"]
+    asked = len([one for one in github.asked if "poster/thing" in one])
+    hub.run(state, github, NOW + timedelta(hours=1))
+    assert asked == len([one for one in github.asked if "poster/thing" in one]) == 1 and "no/such" in state["asked"]
+
+
+def test_a_run_that_is_cut_off_goes_on_with_the_next(circle):
+    _, github, state = circle
+    for hour in range(12):
+        github.most = len(github.asked) + 2
+        found = hub.run(state, github, NOW + timedelta(hours=hour))
+        state = json.loads(json.dumps(state))
+    assert [one["name"] for one in found] == ["maker/tool", "author/new"]
+
+
+def test_chosen_projects_teach_the_circle(circle):
+    folder, github, state = circle
+    hub.run(state, github, NOW)
+    page = lambda day, name: (folder / f"data/projects/{day}.json").write_text(json.dumps({"projects": [{"name": name, "by": {"friend": "friend"}}]}), encoding="utf-8")
+    page("2026-12-29", "maker/tool")
+    page("2026-12-30", "author/new")  # the page of today may be made again
+    assert [one["name"] for one in hub.run(state, github, NOW)] == ["author/new"]
+    assert state["people"]["maker"]["why"] == "project" and state["people"]["friend"]["good"] == 1
+    hub.run(state, github, NOW)
+    assert state["people"]["friend"]["good"] == 1  # each page counts once
+    hub.run(state, github, NOW + timedelta(days=hub.TRIAL + 1))
+    assert {"friend", "ann", "author"} <= state["people"].keys() and "maker" not in state["people"]
+    hub.add_person(state, "maker", "project", NOW)
+    assert "maker" not in state["people"]
+
+
+def test_the_state_belongs_to_one_name(circle):
+    _, github, state = circle
+    hub.run(state, github, NOW, save=lambda state: hub.write(hub.STATE, json.dumps(state)))
+    assert hub.load("")["people"] == hub.load("ME")["people"] == state["people"] and hub.load("other")["people"] == {}
+
+
+def test_github_is_not_asked_beyond_the_limit(monkeypatch):
+    class Answer(io.BytesIO):
+        headers = {"x-ratelimit-remaining": "11"}
+
+    asked = []
+    monkeypatch.setattr(hub, "urlopen", lambda request, timeout: asked.append(request) or Answer(b"[]"))
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    github = hub.Github()
+    assert github.get("users/ann/starred") == [] and "Authorization" not in asked[0].headers
+    Answer.headers = {"x-ratelimit-remaining": "10"}
+    github.get("users/ann/starred")
+    with pytest.raises(hub.Enough):
+        github.get("users/ann/starred")
+    assert len(asked) == 2 and github.get("search/repositories", q="x") == []  # another limit
+
+
+def candidate(name: str, **more) -> dict:
+    return {"name": name, "about": "does it", "stars": 12345, "language": "Rust", "created": "2026-12-20T00:00:00Z", "license": "MIT", "topics": ["x"], "author": None,
+            "by": {}, "threads": [], "trending": ""} | more
+
+
+class ProjectAI:
+    config = AIConfig(provider="openai", model="m", api_key_env="K")
+
+    def __init__(self, picks, fail=False):
+        self.picks, self.fail, self.told = picks, fail, []
+
+    async def complete(self, system: str, user: str, **_) -> str:
+        self.told.append(user)
+        if system == chooser.CHOOSE:
+            return "sorry" if self.fail else json.dumps({"projects": self.picks})
+        assert system == chooser.WRITE
+        return json.dumps({"title": "能做到的事", "summary": "怎么做到的。", "useful": "空的" not in user}, ensure_ascii=False)
+
+
+class Web:
+    async def get(self, url, timeout):
+        if "a/one" in url and url.endswith("README.md"):
+            return SimpleNamespace(status_code=200, text="<p align='center'>[![badge](https://x/y.svg)](https://x)</p>\n# One\n\n<!-- hidden -->It  works.")
+        return SimpleNamespace(status_code=404, text="")
+
+
+def test_projects_are_chosen_and_described():
+    found = [candidate("a/one", by={"ann": "follow", "z": "author"}, author="friend"), candidate("b/two", about="空的"), candidate("c/three", threads=[{"title": "t", "url": "u"}])]
+    ai = ProjectAI([{"id": 1, "category": "reverse"}, {"id": 1, "category": "ai"}, {"id": 2, "category": "ai"}, {"id": 3, "category": "nonsense"}, {"id": 9, "category": "ai"}])
+    done = asyncio.run(chooser.make(forum.Desk(ai), Web(), found, say=lambda _: None))
+    assert [(one["name"], one["category"], one["title"]) for one in done] == [("a/one", "reverse", "能做到的事")]
+    assert "1. a/one [1 followed, 1 authors, by an author they know; 12345 stars; Rust; 2026-12-20] does it" in ai.told[0] and "Linux.do 1" in ai.told[0]
+    assert "# One\nIt works." in ai.told[1] and "badge" not in ai.told[1] and "hidden" not in ai.told[1]
+
+
+def test_without_a_choice_there_is_no_project_page(monkeypatch):
+    async def no_wait(_):
+        return None
+    monkeypatch.setattr(forum.asyncio, "sleep", no_wait)
+    with pytest.raises(SystemExit, match="nothing was chosen"):
+        asyncio.run(chooser.make(forum.Desk(ProjectAI([], fail=True)), Web(), [candidate("a/one")]))
+
+
+def test_project_page_says_how_each_was_found(tmp_path, monkeypatch, forum_site):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data/projects").mkdir()
+    more = {"category": "reverse", "title": "<b>标题</b>", "summary": "说明 <script>"}
+    projects = [candidate("a/one", **more, by={"w": "author", "x": "friend", "y": "follow", "z": "author"}), candidate("b/two", **more, stars=20000, language=None, threads=[{"title": "t", "url": 'https://linux.do/t/1"x'}], trending="2026"),
+                candidate("c/three", **more | {"category": "fun"}, author="author")]
+    (tmp_path / "data/projects/2026-12-29.json").write_text(json.dumps({"made": "2026-12-29T07:05:00+08:00", "seen": 90, "projects": projects}), encoding="utf-8")
+    projects_page.main()
+    make_html.main()
+    read = lambda name: BeautifulSoup((tmp_path / "data/html" / name).read_text(encoding="utf-8"), "html.parser")
+    page = read("projects.html")
+    assert not page.find("script") and [h.text for h in page.find_all("h2")] == ["逆向与安全", "硬件与新奇玩法"] and page.h3.a["href"] == "https://github.com/a/one"
+    said = [p.get_text("\n").split("\n") for p in page.select(".from")]
+    assert "★ 1.2 万 · Rust · 创建于 2026-12-20" in said[0] and "".join(said[0][1:]) == "y、x、w 等 4 人收藏"
+    assert "★ 2 万 · 创建于" in said[1][0] and "".join(said[1][1:]) == "Linux.do 讨论，GitHub 热榜" and said[2][1] == "圈内作者的新项目"
+    assert all(read(name).find("a", href="projects-2026-12-29.html") for name in ("index.html", "archive.html"))
+    assert read("projects-2026-12-29.html").find("a", href="horizon-2026-12-29-zh.html")
+
+
+# --- WeChat accounts -----------------------------------------------------------------------------
+
+def article(name: str, hours: float) -> dict:
+    return {"account": "看雪学院", "title": name, "link": f"https://mp.weixin.qq.com/s?__biz=a&mid={name}", "date": NOW - timedelta(hours=hours), "text": "正文"}
+
+
+def test_the_account_list_can_be_read():
+    listed = wechat_feeds.accounts((SITE / "wechat.txt").read_text(encoding="utf-8"))
+    assert len(listed) == len({url for _, url in listed}) > 30 and all(name and url.startswith("https://") for name, url in listed)
+    assert wechat_feeds.accounts("# x\n\nAndroid 开发者 https://a/b.xml\n") == [("Android 开发者", "https://a/b.xml")]
+
+
+def test_articles_that_appear_late_are_handed_on_once():
+    state = {"found": {}, "read": []}
+    names = lambda *found, at=0: [one["title"] for one in wechat_feeds.fresh({"看雪学院": list(found)}, state, NOW + timedelta(hours=at))]
+    first, before = article("1", 5), article("0", 40)
+    assert names(first, before) == ["1"]  # of a new account only the last day
+    late, ancient = article("2", 10), article("3", 300)
+    assert names(first, before, late, ancient, at=24) == ["2"]  # published 34 hours ago, found now
+    assert names(first, before, late, ancient, at=30) == ["2"]  # the issue can be made again
+    assert names(first, before, late, ancient, at=48) == []
+    assert wechat_feeds.fresh({"看雪学院": None}, state, NOW + timedelta(hours=49)) == [] and len(state["found"]) == 4  # a broken feed forgets nothing
+
+
+def test_late_articles_reach_horizon_and_keep_their_time_and_account(tmp_path, monkeypatch):
+    import wechat
+    from src.orchestrator import HorizonOrchestrator
+    now = datetime.now(timezone.utc)
+    late = article("7", 0) | {"date": now - timedelta(hours=40)}
+    (tmp_path / "wechat.xml").write_text(wechat_feeds.feed([late, article("8", 0) | {"date": now - timedelta(hours=2)}], now), encoding="utf-8")
+    shown = [datetime.strptime(item.findtext("pubDate"), "%a, %d %b %Y %H:%M:%S %z") for item in wechat_feeds.ET.parse(tmp_path / "wechat.xml").iterfind("channel/item")]
+    assert all(now - time_ < timedelta(hours=23) for time_ in shown)
+    monkeypatch.setattr(wechat, "FEED", tmp_path / "wechat.xml")
+    monkeypatch.setattr(HorizonOrchestrator, "merge_cross_source_duplicates", lambda self, items: items)
+    wechat.install()
+    items = [ContentItem(id="rss:a:1", source_type="rss", title="t", url=url, author="看雪学院", published_at=now, metadata={"feed_name": "WeChat"})
+             for url in (late["link"], "https://example.com/x")]
+    assert [(item.published_at, item.metadata["feed_name"]) for item in HorizonOrchestrator.merge_cross_source_duplicates(None, items)] == [
+        (late["date"], "微信公众号 看雪学院"), (now, "WeChat")]
+
+
+def test_a_short_wechat_article_is_not_taken_for_a_teaser():
+    item = ContentItem(id="rss:a:1", source_type="rss", title="t", url="https://mp.weixin.qq.com/s?mid=1", content="短文", published_at=NOW)
+    assert asyncio.run(fulltext.add_full_text([item])) == (0, 0) and "teaser_only" not in item.metadata
+
+
+def test_article_text_without_markup():
+    markup = "<style>p{}</style><p>第一&amp;段</p><p><img src='x'>第二<br>行\x0b</p>"
+    page = f"<rss><channel><item><title>t</title><link>l</link><pubDate>Tue, 29 Dec 2026 17:59:00 +0800</pubDate><description>{html_escape(markup)}</description></item></channel></rss>".replace("\x0b", "")
+    name, (one,) = wechat_feeds.read(("看雪学院", "u"), get=lambda _: page.encode())
+    assert one["text"] == "第一&段\n第二\n行" and one["date"] == datetime(2026, 12, 29, 9, 59, tzinfo=timezone.utc)
+    assert wechat_feeds.read(("x", "u"), get=lambda _: b"<rss>") == ("x", None)

@@ -33,7 +33,7 @@ TEXT = {
                    "Credibility labels say who is speaking and whether others back it up, not that a story is true. "
                    "Pictures come from the source and belong to their owners; to have one taken down, open an issue on the source code page.",
            "about": '<a href="{repo}">Source code and feedback</a>. Built on <a href="{upstream}">Thysrael/Horizon</a>.',
-           "more": "More", "sep": ", ", "past": "Past issues", "latest": "Latest issue", "forum": "Forum posts",
+           "more": "More", "sep": ", ", "past": "Past issues", "latest": "Latest issue", "forum": "Forum posts", "projects": "Open source",
            "issues": "{n} issues, newest first. Each shows its three highest-scoring stories.", "stories": "{n} stories"},
     "zh": {"count": "从 {total} 条里选出 {n} 条。标题越大，评分越高。",
            "expand": "全部展开", "collapse": "全部收起", "refs": "参考链接", "talk": "讨论",
@@ -41,7 +41,7 @@ TEXT = {
            "made": "生成于上海时间 {t}。摘要由 AI 撰写，引用前请先看原文。可信度标注说明消息是谁说的、有没有别处印证，不保证内容正确。"
                    "配图取自原文，权利归原作者；需要撤下请到源码页提 issue。",
            "about": '<a href="{repo}">源码与反馈</a>，基于 <a href="{upstream}">Thysrael/Horizon</a>。',
-           "more": "更多", "sep": "、", "past": "往期日报", "latest": "最新一期", "forum": "论坛汇总",
+           "more": "更多", "sep": "、", "past": "往期日报", "latest": "最新一期", "forum": "论坛汇总", "projects": "开源发现",
            "issues": "共 {n} 期，新的在前。每期列出评分最高的三条。", "stories": "{n} 条"},
 }
 HEADING = re.compile(r"^#{2,3} (?:\[((?:\\.|[^\\\]])+)\]\((https?://\S+)\)|(.+?)) \u2b50\ufe0f? ([\d.]+|\?)/10\s*$")
@@ -330,8 +330,7 @@ def build(source: Path, out: Path, home: bool = False) -> tuple[str, datetime, s
         body.append(f'<section><h2>{t["empty"]}</h2></section>')
     digest = base64.b64encode(hashlib.sha256(JS.encode()).digest()).decode()
     links = "" if home else f'<a href="./">{t["latest"]}</a>'
-    if (out / (forum := f"forum-{made:%Y-%m-%d}.html")).exists():
-        links += f'<a href="{forum}">{t["forum"]}</a>'
+    links += "".join(f'<a href="{page}">{name}</a>' for page, name in same_day(out, f"{made:%Y-%m-%d}", t))
     links += f'<a href="archive.html">{t["past"]}</a>'
     page = f"""{head(f"Horizon {made:%Y-%m-%d}", lang, f"'sha256-{digest}'")}
 <body>
@@ -346,6 +345,11 @@ def build(source: Path, out: Path, home: bool = False) -> tuple[str, datetime, s
 </html>
 """
     return page, made, lang
+
+
+def same_day(out: Path, day: str, t: dict) -> list[tuple[str, str]]:
+    """The other pages of that day: file and name."""
+    return [(page, t[kind]) for kind in ("forum", "projects") if (out / (page := f"{kind}-{day}.html")).exists()]
 
 
 def archive(out: Path, lang: str) -> str:
@@ -364,8 +368,8 @@ def archive(out: Path, lang: str) -> str:
         top = "".join(f"<p>{html.escape(a.h3.get_text())}</p>" for a in sorted(stories, key=score, reverse=True)[:3])
         month = f"{date.year}年{date.month}月" if lang == "zh" else f"{date:%B} {date.year}"
         label = f"{date.month}月{date.day}日 星期{'一二三四五六日'[date.weekday()]}" if lang == "zh" else f"{date:%a}, {date:%b} {date.day}"
-        forum = f"forum-{day}.html"
-        more = f'<p><a href="{forum}">{t["forum"]}</a></p>' if (out / forum).exists() else ""
+        more = "　".join(f'<a href="{page}">{name}</a>' for page, name in same_day(out, day, t))
+        more = f"<p>{more}</p>" if more else ""
         months.setdefault(month, []).append(
             f'<li><a href="{path.name}">{label}<span>{t["stories"].format(n=len(stories))}</span></a><div>{top}{more}</div></li>')
     body = "".join(f"<section><h2>{month}</h2><ol>{''.join(rows)}</ol></section>" for month, rows in months.items())
