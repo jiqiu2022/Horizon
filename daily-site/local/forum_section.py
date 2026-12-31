@@ -18,7 +18,7 @@ def entry_html(entry: dict, posts: list[dict]) -> str:
     if len(others) > SHOWN:
         listed += f"<li>还有 {len(others) - SHOWN} 个说的是同一件事</li>"
     return article(link(main["url"], entry["title"]), f'<div class="lead"><p>{html.escape(entry["summary"])}</p></div>' if entry["summary"] else "",
-                   [replies(main)], f"<ul>{listed}</ul>" if others else "", f"另外 {len(others)} 个相关帖子")
+                   [CATEGORIES[entry["category"]][0], replies(main)], f"<ul>{listed}</ul>" if others else "", f"另外 {len(others)} 个相关帖子")
 
 
 def sections(day: dict) -> list[dict]:
@@ -26,10 +26,9 @@ def sections(day: dict) -> list[dict]:
     posts, found = {post["id"]: post for post in day["posts"]}, []
     for forum, (_, _, first, _) in FORUMS.items():
         entries = [entry for entry in day["topics"] if entry["forum"] == forum]
-        groups = []
-        for key in dict.fromkeys((*first, *CATEGORIES)):
-            if mine := [entry_html(entry, [posts[i] for i in entry["posts"]]) for entry in entries if entry["category"] == key]:
-                groups.append((CATEGORIES[key][0], "".join(mine)))
-        if groups:
-            found.append({"id": forum.lower().replace(".", ""), "name": forum, "count": len(entries), "groups": groups})
+        order = list(dict.fromkeys((*first, *CATEGORIES)))
+        entries.sort(key=lambda entry: order.index(entry["category"]))
+        if entries:
+            shown = [entry_html(entry, [posts[i] for i in entry["posts"]]) for entry in entries]
+            found.append({"id": forum.lower().replace(".", ""), "name": forum, "articles": shown})
     return found
