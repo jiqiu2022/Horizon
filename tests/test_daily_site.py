@@ -1464,6 +1464,11 @@ def test_doonsec_gives_an_intro_and_shanghai_time():
     assert {one["date"], *map(wechat_feeds.when, same)} == {datetime(2026, 12, 29, 9, 59, tzinfo=timezone.utc)}
 
 
+def test_an_intro_that_says_nothing_is_left_out():
+    assert [wechat_feeds.intro(text, "【安全圈】华硕驱动提权：官方拒修") for text in ("免责声明《x》内容仅用于学习", "声明：仅供研究", "华硕驱动提权，官方拒修", "", None)] == [""] * 5
+    assert wechat_feeds.intro("239 款笔记本受影响。", "华硕驱动提权") == "239 款笔记本受影响。"
+
+
 def test_an_article_from_several_feeds_is_listed_once():
     found = {"看雪学院": [article("拆开 AirTag：环形 PCB", 5, text="正文")], "Doonsec 精选": [article("拆开AirTag: 环形PCB", 6, intro="简介", account="看雪学苑"), article("周报", 3, account="甲")],
              "Doonsec": [article("拆开AirTag: 环形PCB", 6, account="看雪学苑"), article("周报", 3, account="乙")]}
@@ -1508,6 +1513,21 @@ def test_articles_are_chosen_and_described_from_their_text():
         ("只有标题和简介", "只有标题和简介", "", "作者写的简介"), ("拆开看到什么", "拆开 AirTag", "里面有什么。", ""), ("只有口号", "只有口号", "", "")]
     assert "- glibc 提权漏洞" in ai.told[0] and "2. [看雪学院] 只有标题和简介 — 作者写的简介\n" in ai.told[0] and "5. [看雪学院] 没选中的" in ai.told[0]
     assert len(ai.told) == 3 and all("text" not in one for one in done)  # what has no text is not sent to be read
+
+
+def test_few_articles_have_nothing_but_a_title():
+    found = [article(f"标题 {n}", intro="简介" if n % 2 else "") for n in range(40)]
+    ai = WeChatAI([{"id": n, "intro": True} for n in range(1, 19)])
+    chosen = asyncio.run(reader.choose(forum.Desk(ai), found, []))
+    assert [one["title"] for one in chosen] == [f"标题 {n}" for n in (0, 1, 2, 3, 5, 7, 9, 11, 13, 15, 17)]
+    ai = WeChatAI([{"id": n * 2, "intro": True} for n in range(1, 19)])
+    assert len(asyncio.run(reader.choose(forum.Desk(ai), found, []))) == reader.MOST
+
+
+def test_the_editor_sees_how_a_text_begins():
+    text = "原创 黑鸟 2026-12-30 23:36 广东\n把扩散模型编译进字体\n网页的输入框里写着一句话。" + LONG
+    assert reader.line(3, article("字体作画", text=text)).startswith("3. [看雪学院] 字体作画 — 把扩散模型编译进字体 网页的输入框里写着一句话。正文")
+    assert reader.line(4, article("一张图", text="跳转微信打开", intro="简介")) == "4. [看雪学院] 一张图 — 简介" and reader.line(5, article("一张图")) == "5. [看雪学院] 一张图"
 
 
 def test_an_article_that_could_not_be_described_keeps_its_title(monkeypatch):

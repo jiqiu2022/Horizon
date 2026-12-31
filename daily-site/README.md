@@ -150,9 +150,9 @@ Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文
 - **[洞见微信聚合](https://wechat.doonsec.com)**：收集安全类公众号的文章，每天几百篇，更新快，还有一份它自己筛过的精选。只有标题，有时带一句简介。
 - **[Wechat2RSS](https://wechat2rss.xlab.app)** 和 **[BestBlogs](https://github.com/ginobefun/BestBlogs)**：给几百个公众号提供带全文的 RSS，这里读其中五十多个，名单在 `wechat.txt`。小众软件直接读它自己的网站。
 
-AI 先看所有标题，选出有技术内容的，跳过漏洞通告、广告、活动、公司新闻和入门教程。当天新闻和论坛里已经说过的事也不再选。
+AI 先看所有标题和简介（有全文的看开头），选出有技术内容的，跳过漏洞通告、广告、活动、公司新闻和入门教程。当天新闻和论坛里已经说过的事也不再选。
 
-有全文的文章，读完再写摘要，读完发现没有内容的就去掉。只有标题的，页面上放原标题和作者自己写的简介，标明「原文简介」。微信的 `robots.txt` 不允许程序打开文章，所以这里不去抓原文，想看细节请点标题。
+有全文的文章，读完再写摘要，读完发现没有内容的就去掉。没有全文的，页面上放原标题和作者自己写的简介，标明「原文简介」；连简介也没有的，一天最多放两篇。微信的 `robots.txt` 不允许程序打开文章，所以这里不去抓原文，想看细节请点标题。
 
 要增减公众号，改 `wechat.txt`，一行一个名称和地址。两份列表在 [Wechat2RSS](https://wechat2rss.xlab.app/list/all) 和 [BestBlogs](https://github.com/ginobefun/BestBlogs/blob/main/opml/platforms/wechat.opml)。文章常常发布一天后才出现在那里，所以 `collect_wechat.py` 会记住见过哪些，晚到的也不会漏。
 
