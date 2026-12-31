@@ -1460,7 +1460,8 @@ def test_doonsec_gives_an_intro_and_shanghai_time():
     page = wechat_feed("125 条\\\\x26quot;长相\\\\x26quot;&amp;amp;\u200c规则", "2026-12-29T17:59:00", "拆开  \\\\x26amp;nbsp;AirTag", "<author>黑卷</author>")
     _, (one,) = wechat_feeds.read(("Doonsec", "u"), get=lambda _: page)
     assert (one["account"], one["title"], one["intro"], one["text"]) == ("黑卷", '125 条"长相"&规则', "拆开 AirTag", "")
-    assert one["date"] == datetime(2026, 12, 29, 9, 59, tzinfo=timezone.utc)
+    same = ("2026-12-29T17:59:00", "2026-12-29T09:59:00+00:00", "Tue, 29 Dec 2026 17:59:00 +0800", "29 Dec 2026 17:59:00 +0800", "Tue, 29 Dec 2026 09:59:00 -0000")
+    assert {one["date"], *map(wechat_feeds.when, same)} == {datetime(2026, 12, 29, 9, 59, tzinfo=timezone.utc)}
 
 
 def test_an_article_from_several_feeds_is_listed_once():

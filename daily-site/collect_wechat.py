@@ -65,9 +65,11 @@ def words(text: str | None) -> str:
 
 def when(text: str) -> datetime:
     """Doonsec's times are those of Shanghai and do not say so."""
-    if "," in text:
-        return parsedate_to_datetime(text).astimezone(timezone.utc)
-    return datetime.fromisoformat(text).replace(tzinfo=SHANGHAI).astimezone(timezone.utc)
+    try:
+        moment, zone = datetime.fromisoformat(text), SHANGHAI
+    except ValueError:
+        moment, zone = parsedate_to_datetime(text), timezone.utc
+    return (moment if moment.tzinfo else moment.replace(tzinfo=zone)).astimezone(timezone.utc)
 
 
 def read(feed: tuple[str, str], get=download) -> tuple[str, list[dict] | None]:
