@@ -1,12 +1,12 @@
-"""Put everything of a day on one page to scroll through: the news, both forums, and the open-source projects.
+"""Put everything of a day on one page to scroll through: the news, both forums, open-source projects, and WeChat articles.
 
 Each section is a grid of articles that fills the width of the screen.
 
 Usage: board.py                make the page of the newest day, which is also index.html
        board.py 2026-12-29     make the page of that day again
        board.py all            make all pages again, after a change to the design
-Runs inside the Horizon container after horizon_go.py, forum.py, and projects.py, and uses what they saved: a section
-whose data is missing says so. The style is in board.css, which becomes part of the page. The page needs no script.
+Runs inside the Horizon container after horizon_go.py, forum.py, projects.py, and wechat.py, and uses what they saved: a
+section whose data is missing says so. The style is in board.css, which becomes part of the page. The page needs no script.
 """
 import base64
 import json
@@ -19,6 +19,7 @@ from pathlib import Path
 import forum_section  # next to this file, like the others
 import news_section
 import projects_section
+import wechat_section
 from parts import WEEKDAYS
 
 REPO = "https://github.com/jiqiu2022/Horizon"  # change this in your own copy
@@ -30,9 +31,10 @@ DATE = "????-??-??"
 NO_EMAIL = ("<!--email_off-->", "<!--/email_off-->")
 DAYS = re.compile(r"<!--days-->.*?<!--/days-->", re.S)
 MISSING = {"news": ("新闻", "这一天的日报没有生成。"), "linuxdo": ("Linux.do", "这一天没有论坛汇总。"), "nodeseek": ("NodeSeek", "这一天没有论坛汇总。"),
-           "projects": ("开源项目", "这一天没有挑选项目。")}
+           "projects": ("开源项目", "这一天没有挑选项目。"), "wechat": ("公众号", "这一天没有挑选公众号文章。")}
 ABOUT = f"""<p>内容由 AI 挑选和撰写，引用前请先看原文。可信度标注说明消息是谁说的、有没有别处印证，不保证内容正确。</p>
 <p>论坛内容多是网友自述，没有核实。开源项目没有试用过，也没有检查代码，运行前请自己判断是否安全。</p>
+<p>公众号文章只在来源提供正文时才有摘要，其余只列标题和原文简介。</p>
 <p>配图取自原文，权利归原作者。想撤下配图、帖子、项目或自己的名字，请到源码页提 issue。</p>
 <p><a href="{REPO}">源码与反馈</a>，基于 <a href="{UPSTREAM}">Thysrael/Horizon</a>。</p>"""
 
@@ -42,7 +44,7 @@ def sources() -> dict[str, dict[str, Path]]:
     days: dict[str, dict[str, Path]] = {}
     for path in sorted(Path("data/summaries").glob("horizon-*.md"), key=lambda p: (news_section.language(p) == "zh", p.stat().st_mtime)):
         days.setdefault(f"{news_section.made_at(path):%Y-%m-%d}", {})["news"] = path
-    for kind in ("forum", "projects"):
+    for kind in ("forum", "projects", "wechat"):
         for path in Path("data", kind).glob(f"{DATE}.json"):
             days.setdefault(path.stem, {})[kind] = path
     return days
@@ -99,9 +101,14 @@ def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple
         data = json.loads(path.read_text(encoding="utf-8"))
         return [projects_section.section(data)], data["seen"]
 
+    def articles(path):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return [wechat_section.section(data)], data["seen"]
+
     add("news", "条新闻", news)
     add("forum", "个帖子", forums)
     add("projects", "个项目", projects)
+    add("wechat", "篇公众号文章", articles)
     shown = [sections.get(key) or {"id": key, "name": name, "articles": [], "empty": why} for key, (name, why) in MISSING.items()]
     date = datetime.strptime(day, "%Y-%m-%d")
     font = base64.b64encode((HERE / "fonts/archivo.woff2").read_bytes()).decode()

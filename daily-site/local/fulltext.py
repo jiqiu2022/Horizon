@@ -32,10 +32,10 @@ MIN_PAGE = 300  # anything shorter is a cookie notice or an error page
 REFERENCE_CHARS = 3000  # per search result
 AT_ONCE, PAGE_SECONDS, TOTAL_SECONDS = 10, 25, 150
 RETRY_AFTER = 5  # seconds; sites that are asked for several pages at once may refuse one
-# Forums the feeds already cover, and sites that show programs nothing useful.
+# Forums the feeds already cover, and sites that show programs nothing useful or do not want them.
 SKIP = ("linux.do", "nodeseek.com", "news.ycombinator.com", "techmeme.com", "t.me", "x.com", "twitter.com",
-        "youtube.com", "youtu.be", "reddit.com")
-WHOLE = ("linux.do", "nodeseek.com", "mp.weixin.qq.com")  # the feeds of these contain the whole text, however short
+        "youtube.com", "youtu.be", "reddit.com", "mp.weixin.qq.com")
+WHOLE = ("linux.do", "nodeseek.com")  # the feeds of these contain the whole text, however short
 
 extractor = TrafilaturaExtractor(TrafilaturaExtractorConfig())
 
