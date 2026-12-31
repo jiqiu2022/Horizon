@@ -29,10 +29,11 @@ def found(project: dict) -> str:
 
 def project_html(project: dict) -> str:
     name = project["name"].split("/")[1]
-    facts = [f"★ {number(project['stars'])}", html.escape(project["language"] or ""), f"创建于 {datetime.fromisoformat(project['created']):%Y-%m-%d}", found(project)]
+    facts = [CATEGORIES[project["category"]][0], f"★ {number(project['stars'])}", html.escape(project["language"] or ""), f"创建于 {datetime.fromisoformat(project['created']):%Y-%m-%d}", found(project)]
     return article(link(f"https://github.com/{project['name']}", f"{name}：{project['title']}"), f'<div class="lead"><p>{html.escape(project["summary"])}</p></div>', facts)
 
 
 def section(day: dict) -> dict:
-    groups = [(name, "".join(project_html(one) for one in day["projects"] if one["category"] == key)) for key, (name, _) in CATEGORIES.items()]
-    return {"id": "projects", "name": "开源项目", "count": len(day["projects"]), "groups": [group for group in groups if group[1]]}
+    order = list(CATEGORIES)
+    projects = sorted(day["projects"], key=lambda project: order.index(project["category"]))
+    return {"id": "projects", "name": "开源项目", "articles": [project_html(project) for project in projects]}

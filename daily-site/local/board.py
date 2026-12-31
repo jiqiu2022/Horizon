@@ -1,5 +1,7 @@
 """Put everything of a day on one page to scroll through: the news, both forums, and the open-source projects.
 
+Each section is a grid of articles that fills the width of the screen.
+
 Usage: board.py                make the page of the newest day, which is also index.html
        board.py 2026-12-29     make the page of that day again
        board.py all            make all pages again, after a change to the design
@@ -47,8 +49,8 @@ def sources() -> dict[str, dict[str, Path]]:
 
 
 def section_html(section: dict) -> str:
-    groups = "".join(f"<h3>{name}</h3>{articles}" for name, articles in section["groups"]) or f'<p>{section["empty"]}</p>'
-    return f'<section id="{section["id"]}"><h2>{section["name"]}</h2>{groups}</section>'
+    articles = "".join(section["articles"]) or f'<p>{section["empty"]}</p>'
+    return f'<section id="{section["id"]}"><h2>{section["name"]}</h2>{articles}</section>'
 
 
 def days_html(day: str, days: list[str]) -> str:
@@ -61,7 +63,7 @@ def days_html(day: str, days: list[str]) -> str:
         current = ' aria-current="page"' if one == day else ""
         key = f"{year}年{int(month)}月"
         months[key] = f'<a href="{one}.html"{current}>{int(date)}</a>' + months.get(key, "")
-    calendar = "".join(f"<h3>{month}</h3><p>{dates}</p>" for month, dates in months.items())
+    calendar = "".join(f"<h4>{month}</h4><p>{dates}</p>" for month, dates in months.items())
     return f'<!--days--><nav aria-label="日期">{near(at - 1, "前一天", "prev")}{near(at + 1, "后一天", "next")}<details><summary>往期</summary><div>{calendar}</div></details></nav><!--/days-->'
 
 
@@ -100,11 +102,11 @@ def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple
     add("news", "条新闻", news)
     add("forum", "个帖子", forums)
     add("projects", "个项目", projects)
-    shown = [sections.get(key) or {"id": key, "name": name, "count": 0, "groups": [], "empty": why} for key, (name, why) in MISSING.items()]
+    shown = [sections.get(key) or {"id": key, "name": name, "articles": [], "empty": why} for key, (name, why) in MISSING.items()]
     date = datetime.strptime(day, "%Y-%m-%d")
     font = base64.b64encode((HERE / "fonts/archivo.woff2").read_bytes()).decode()
     style = (HERE / "board.css").read_text(encoding="utf-8").strip().replace("FONT", f"data:font/woff2;base64,{font}")
-    jump = "".join(f'<a href="#{one["id"]}">{one["name"]}<small>{one["count"] or ""}</small></a>' for one in shown)
+    jump = "".join(f'<a href="#{one["id"]}">{one["name"]}<small>{len(one["articles"]) or ""}</small></a>' for one in shown)
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -117,12 +119,11 @@ def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple
 <style>{style}</style>
 </head>
 <body>
-<header><div><h1>{date.month}月{date.day}日<small>星期{WEEKDAYS[date.weekday()]}</small></h1>{days_html(day, days)}</div></header>
-<div class="page">
+<header><h1>{date.month}月{date.day}日<small>星期{WEEKDAYS[date.weekday()]}</small></h1>
 <nav class="jump" aria-label="栏目">{jump}</nav>
+{days_html(day, days)}</header>
 <main>{NO_EMAIL[0]}{"".join(section_html(one) for one in shown)}{NO_EMAIL[1]}
-<footer><p>{total(seen, sum(one["count"] for one in shown))}</p>{ABOUT}</footer></main>
-</div>
+<footer><p>{total(seen, sum(len(one["articles"]) for one in shown))}</p>{ABOUT}</footer></main>
 </body>
 </html>
 """, problems

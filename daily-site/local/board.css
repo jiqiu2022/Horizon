@@ -1,66 +1,65 @@
-/* The page of a day: one column to scroll through. board.py puts this file into the page. */
+/* The page of a day: articles side by side over the full width, and one long page to scroll. board.py puts this into it. */
 @font-face{font-family:Archivo;src:url(FONT) format("woff2");font-weight:400 800}
 :root{
   --high:#a9c4da;--middle:#d5cbdc;--low:#f6cfb4; /* dawn, from the top down to the horizon */
   --land:#14233a;--accent:#b3134a;
   --ground:#fff;--ink:#14233a;--soft:#5b6b80;--line:#dbe2ea;--link:#155a94;
+  --columns:1;--bar:4.25rem;--side:clamp(1.1rem,2.5vw,4rem);
   color-scheme:light dark}
 @media(prefers-color-scheme:dark){:root{
   --high:#223a63;--middle:#55467a;--low:#a75a6a;
   --land:#0f1c30;--accent:#ffb59a;
   --ground:#0f1c30;--ink:#e2eaf4;--soft:#9db0c8;--line:#2a3d5b;--link:#8ec6f3}}
+@media(min-width:60rem){:root{--columns:2}}
+@media(min-width:110rem){:root{--columns:3}}
+@media(min-width:190rem){:root{--columns:4}}
 *{box-sizing:border-box}
 html{font-size:clamp(16px,12px + .3vw,20px);scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--ground);color:var(--ink);font:1rem/1.75 Archivo,system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere}
 a{color:var(--link);text-underline-offset:.2em;text-decoration-thickness:1px}
 :is(a,summary):focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-h1,h2,h3,h4,h5,p,ul{margin:0}
+h1,h2,h3,h4,p,ul{margin:0}
 summary{cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
 
-/* the sky before sunrise, above the date */
-header{background:linear-gradient(var(--high) 40%,var(--middle) 40% 72%,var(--low) 72%);border-bottom:4px solid var(--land)}
-header>div,.page{max-width:60rem;margin:auto;padding-inline:1.5rem}
-header>div{display:flex;justify-content:space-between;align-items:last baseline;padding-block:3rem 1rem}
-h1{font-size:3.5rem;line-height:1;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
-h1 small{margin-left:.6em;font-size:1.1rem;font-weight:600;letter-spacing:0}
-header nav{position:relative;display:flex;align-items:baseline;gap:1.4rem;font-weight:600}
-header nav :is(a,summary){color:inherit;text-decoration:none}
+/* the date on the horizon, with the way to the sections and to other days; it stays in view */
+header{position:sticky;top:0;z-index:2;display:flex;align-items:last baseline;gap:0 3rem;height:var(--bar);padding:.9rem var(--side) 0;
+  background:linear-gradient(var(--high) 34%,var(--middle) 34% 62%,var(--low) 62%);border-bottom:3px solid var(--land)}
+h1{font-size:2.25rem;line-height:1.2;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+h1 small{margin-left:.6em;font-size:1rem;font-weight:600;letter-spacing:0}
+header nav{position:relative;display:flex;align-items:baseline;gap:1.6rem;font-weight:600}
+header nav+nav{margin-left:auto}
+header nav :is(a,summary){color:inherit;text-decoration:none;white-space:nowrap}
 header nav :is(a,summary):hover{text-decoration:underline}
-header nav details>div{position:absolute;right:0;top:2.2rem;z-index:3;width:17rem;max-height:60vh;overflow:auto;padding:.9rem 1.1rem;background:var(--ground);border:1px solid var(--soft)}
-header nav h3{padding:0;font-size:.875rem}
-header nav p{display:grid;grid-template-columns:repeat(7,1fr);margin:.2rem 0 .6rem}
-header nav p a{padding:.3rem 0;text-align:center}
-header nav [aria-current]{background:var(--ink);color:var(--ground)}
+.jump{scroll-target-group:auto}
+.jump a:target-current{font-weight:800;text-decoration:underline;text-decoration-thickness:3px}
+.jump small{margin-left:.35em;font-size:.8125rem;font-weight:400}
+header details>div{position:absolute;z-index:1;right:0;top:2.2rem;width:17rem;max-height:60vh;overflow:auto;padding:.9rem 1.1rem;background:var(--ground);border:1px solid var(--soft)}
+header h4{font-size:.875rem;font-weight:600;color:var(--soft)}
+header p{display:grid;grid-template-columns:repeat(7,1fr);margin:.2rem 0 .6rem}
+header p a{padding:.3rem 0;text-align:center}
+header [aria-current]{background:var(--ink);color:var(--ground)}
 
-/* the four sections, always at hand */
-.page{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:0 3.5rem}
-.jump{position:sticky;top:0;align-self:start;padding-top:3rem;scroll-target-group:auto}
-.jump a{display:flex;justify-content:space-between;align-items:baseline;padding:.4rem 0;color:var(--soft);text-decoration:none;font-weight:600}
-.jump a:hover{color:var(--ink)}
-.jump a:target-current{color:var(--ink);font-weight:800}
-.jump small{font-size:.875rem;font-weight:400}
-
-/* everything else is one column of articles */
-section{padding-top:2.6rem;scroll-margin-top:0}
-section+section{margin-top:3rem;border-top:4px solid var(--land)}
+/* a section is a grid: the lines above the articles of a row join up */
+main{padding-inline:var(--side)}
+section{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:0 3rem;padding-top:1.6rem;scroll-margin-top:calc(var(--bar) - 4px)}
+section+section{margin-top:2rem;border-top:4px solid var(--land)}
 @media(prefers-color-scheme:dark){section+section{border-color:var(--line)}}
-h2{font-size:2.1rem;line-height:1.2;font-weight:800}
-h3{padding-top:1.8rem;font-size:1rem;font-weight:600;color:var(--soft)}
-section>p{margin-top:1rem;color:var(--soft)}
-article{padding:1.35rem 0;border-bottom:1px solid var(--line)}
-article:has(+h3),article:last-child{border:0}
-h3+article{padding-top:.7rem}
-h4{font-size:1.25rem;line-height:1.4;font-weight:700;text-wrap:pretty}
-.l1 h4{font-size:1.5rem;line-height:1.35}
-.l2 h4{font-size:2rem;line-height:1.25;font-weight:800}
-h4 a{color:inherit;text-decoration:none}
-h4 a:hover{text-decoration:underline;text-decoration-thickness:2px}
-h4 a:visited{color:var(--soft)}
-.lead{margin-top:.45rem}
+h2{grid-column:1/-1;margin-bottom:.8rem;font-size:1.75rem;line-height:1.2;font-weight:800}
+section>p{grid-column:1/-1;color:var(--soft)}
+article{min-width:0;padding:1rem 0 1.2rem;border-top:1px solid var(--line)}
+/* an open one takes several rows, so that the others go on beside it */
+article:has(details[open] h4){grid-row:span 4}
+article:has(figure):has(details[open] h4){grid-row:span 6}
+article:has(details[open]>.more>ul:first-child>li:nth-child(4)){grid-row:span 2}
+h3{font-size:1.2rem;line-height:1.4;font-weight:700;text-wrap:pretty}
+h3 a{color:inherit;text-decoration:none}
+h3 a:hover{text-decoration:underline;text-decoration-thickness:2px}
+h3 a:visited{color:var(--soft)}
+.lead{margin-top:.35rem;line-height:1.7}
 .lead :is(p,ul,ol)+:is(p,ul,ol){margin-top:.6rem}
 article:has(.more):not(:has(details[open])) .lead{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-article :is(summary,.facts){display:flex;flex-wrap:wrap;gap:0 1.1rem;margin-top:.5rem;font-size:.875rem;color:var(--soft)}
+article :is(summary,.facts){display:flex;flex-wrap:wrap;gap:0 1rem;margin-top:.35rem;font-size:.875rem;color:var(--soft)}
 summary b{font-weight:600;color:var(--link)}
 summary:hover b{text-decoration:underline}
 details[open]>summary b{font-size:0}
@@ -70,36 +69,45 @@ i{font-style:normal;font-weight:700}
 i.backed{color:var(--ink)}
 i.doubt{color:var(--accent)}
 .more{padding-bottom:.4rem}
-.more h5{margin-top:1.1rem;font-size:1rem;font-weight:700}
+.more h4{margin-top:1.1rem;font-size:1rem;font-weight:700}
 .more p+p{margin-top:.6rem}
 .more ul{padding-left:1.2rem;font-size:.9375rem}
 .more>ul:first-child{margin-top:.5rem}
 .more small{color:var(--soft);white-space:nowrap}
-.more h5~p>a:only-child{display:inline-block;margin-top:.8rem}
+.more h4~p>a:only-child{display:inline-block;margin-top:.8rem}
 code{font-size:.9em;background:color-mix(in srgb,var(--line) 55%,transparent);padding:.1em .3em}
-figure{margin:1rem 0 .3rem}
+
+/* a picture is small beside the text until the story is open */
+figure{margin:.8rem 0 .6rem}
 figure>a{display:block}
-img{display:block;height:auto;background:#fff}
+img{display:block;width:var(--full);height:auto;background:#fff}
 @media(prefers-color-scheme:dark){img{filter:brightness(.88)}}
 figcaption{display:flex;flex-wrap:wrap;gap:0 1rem;margin-top:.35rem;font-size:.875rem;line-height:1.5;color:var(--soft)}
-footer{margin-top:3rem;padding:1.5rem 0 4rem;border-top:4px solid var(--land);font-size:.875rem;color:var(--soft)}
-footer p+p{margin-top:.4rem}
+figcaption b{font-weight:400}
+article:has(details[open]){display:flex;flex-direction:column}
+article:has(details[open]) :is(figure,details){order:1}
+article:not(:has(details[open])) figure{float:right;width:10.5rem;margin:.6rem 0 0 1.4rem}
+article:not(:has(details[open])) img{width:100%;height:5rem;object-fit:cover;object-position:top;border:1px solid var(--line)}
+article:not(:has(details[open])) figcaption{display:block;font-size:.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+article:not(:has(details[open])) figcaption b{display:none}
 
-@media(max-width:52rem){
-header>div{flex-wrap:wrap;gap:.6rem 1.4rem;padding:max(1.6rem,env(safe-area-inset-top)) 1.1rem .9rem}
-h1{font-size:2.75rem}
-header nav{flex-basis:100%}
-header nav details>div{right:auto;left:0}
-h1 small{font-size:1rem}
-.page{display:block;padding-inline:1.1rem}
-.jump{z-index:2;display:flex;justify-content:space-between;margin-inline:-1.1rem;padding:0 1.1rem;background:var(--ground);border-bottom:1px solid var(--line)}
-.jump a{padding:.75rem 0;font-size:.9375rem}
+footer{margin-top:3rem;padding:1.2rem 0 3rem;border-top:4px solid var(--land);font-size:.875rem;color:var(--soft)}
+footer p{max-width:60rem}
+
+@media(max-width:59.99rem){
+:root{--bar:3rem;--date:3.9rem}
+header{flex-wrap:wrap;gap:0 .8rem;height:auto;top:calc(-1*var(--date));padding-top:0;background-size:100% var(--date);background-repeat:no-repeat;background-color:var(--ground);border-bottom:1px solid var(--line)}
+h1{height:var(--date);padding-top:1.5rem;font-size:1.6rem}
+h1 small{font-size:.9375rem}
+header nav{gap:.75rem;font-size:.9375rem}
+.jump{order:3;flex-basis:100%;justify-content:space-between;line-height:var(--bar)}
 .jump small{display:none}
-section{padding-top:2rem;scroll-margin-top:2.8rem}
-h2{font-size:1.75rem}
-h4{font-size:1.15rem}
-.l1 h4{font-size:1.3rem}
-.l2 h4{font-size:1.55rem}
+.jump a:target-current{text-decoration:none;color:var(--link)}
+section{padding-top:1.3rem}
+h3{font-size:1.125rem}
+article:not(:has(details[open])) figure{width:7.5rem;margin-left:1rem}
+details{clear:right}
 }
+@media(max-width:23rem){h1 small{display:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-@media print{.jump,header nav{display:none}.page{display:block}}
+@media print{header{position:static}header nav{display:none}}

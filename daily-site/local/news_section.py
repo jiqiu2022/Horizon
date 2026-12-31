@@ -36,7 +36,7 @@ TRUST = {"多方印证": "backed", "Confirmed by several": "backed",
 # Written by pictures.py: the file name, which contains the size, and a caption.
 PICTURE_BLOCK = {"配图", "Picture"}
 PICTURE = re.compile(r"images/(\d{4}-\d\d-\d\d-[0-9a-f]{12}-(\d+)x(\d+)\.webp) (.+)", re.S)
-TALLEST = 16  # rem
+TALLEST = 20  # rem, once the story is open
 ESCAPED_CODE = re.compile(r"\\`([^`]+?)\\`")
 ALLOWED = {"p", "a", "code", "em", "strong", "ul", "ol", "li", "br", "blockquote", "pre"}
 
@@ -119,13 +119,12 @@ def picture_html(story: dict, out: Path, lang: str) -> str:
         site = "/".join([site, *urlsplit(url).path.split("/")[1:3]])
     credit = f'<a href="{html.escape(url)}" rel="noopener noreferrer">{html.escape(site)}</a>'
     return (f'<figure><a href="images/{m[1]}"><img src="images/{m[1]}" alt="{caption}" width="{width}" height="{height}" loading="lazy" '
-            f'decoding="async" style="width:min(100%,{width}px,{TALLEST * width / height:.1f}rem)"></a>'
-            f'<figcaption>{caption}<span>{TEXT[lang]["credit"]}{credit}</span></figcaption></figure>')
+            f'decoding="async" style="--full:min(100%,{width}px,{TALLEST * width / height:.1f}rem)"></a>'
+            f'<figcaption><b>{caption}</b><span>{TEXT[lang]["credit"]}{credit}</span></figcaption></figure>')
 
 
 def story_html(story: dict, made: datetime, lang: str, out: Path) -> str:
     t = TEXT[lang]
-    score = float(story["score"]) if story["score"] != "?" else 0
     title = re.sub(r"</?a[^>]*>", "", inline(story["title"]))
     if story["url"]:
         title = f'<a href="{html.escape(html.unescape(story["url"]))}" rel="noopener noreferrer">{title}</a>'
@@ -153,16 +152,15 @@ def story_html(story: dict, made: datetime, lang: str, out: Path) -> str:
         if m["talk"]:
             talk = f'<p><a href="{html.escape(html.unescape(m["talk"]))}" rel="noopener noreferrer">{t["talk"]}</a></p>'
     facts.append(t["score"].format(story["score"].removesuffix(".0")))
-    more = "".join(f"<h5>{name}</h5>{body}" for name, body in blocks) + talk
+    more = "".join(f"<h4>{name}</h4>{body}" for name, body in blocks) + talk
     refs = []
     for li in BeautifulSoup(story["refs"], "html.parser").find_all("li"):
         a = li.find("a", href=re.compile(r"^https?://"))
         label = html.escape(li.get_text())
         refs.append(f'<li><a href="{html.escape(a["href"])}" rel="noopener noreferrer">{label}</a></li>' if a else f"<li>{label}</li>")
     if refs:
-        more += f'<h5>{t["refs"]}</h5><ul>{"".join(refs)}</ul>'
-    level = 2 if score >= 9 else 1 if score >= 8 else 0
-    return article(title, f'<div class="lead">{lead}</div>' + picture_html(story, out, lang), facts, more, t["unfold"], level)
+        more += f'<h4>{t["refs"]}</h4><ul>{"".join(refs)}</ul>'
+    return article(title, picture_html(story, out, lang) + f'<div class="lead">{lead}</div>', facts, more, t["unfold"])
 
 
 def language(source: Path) -> str:
@@ -183,5 +181,5 @@ def section(source: Path, out: Path) -> tuple[dict, int]:
     if count != expected:
         raise ValueError(f"{source}: found {count} stories, expected {expected}; the briefing format may have changed")
     numbers = [int(n) for n in re.findall(r"\d+", next((x for x in text.split("\n") if x.startswith("> ")), ""))]
-    shown = [(re.sub(r"<[^>]+>", "", inline(group["name"])), "".join(story_html(story, made, lang, out) for story in group["stories"])) for group in groups]
-    return {"id": "news", "name": TEXT[lang]["name"], "count": count, "groups": shown}, max(numbers, default=count)
+    stories = sorted((story for g in groups for story in g["stories"]), key=lambda story: -float(story["score"].replace("?", "0")))
+    return {"id": "news", "name": TEXT[lang]["name"], "articles": [story_html(story, made, lang, out) for story in stories]}, max(numbers, default=count)
