@@ -1441,7 +1441,7 @@ def article(title: str, hours: float = 5, text: str = "", intro: str = "", accou
 
 def test_the_account_list_can_be_read():
     listed = wechat_feeds.accounts((SITE / "wechat.txt").read_text(encoding="utf-8"))
-    assert len(listed) == len({url for _, url in listed}) == len({name for name, _ in listed}) > 50 and all(name and url.startswith("https://") for name, url in listed)
+    assert len(listed) == len({url for _, url in listed}) == len({name for name, _ in listed}) > 150 and all(name and url.startswith("https://") for name, url in listed)
     assert wechat_feeds.accounts("# x\n\nAndroid 开发者 https://a/b.xml\n") == [("Android 开发者", "https://a/b.xml")]
 
 
@@ -1462,6 +1462,24 @@ def test_doonsec_gives_an_intro_and_shanghai_time():
     assert (one["account"], one["title"], one["intro"], one["text"]) == ("黑卷", '125 条"长相"&规则', "拆开 AirTag", "")
     same = ("2026-12-29T17:59:00", "2026-12-29T09:59:00+00:00", "Tue, 29 Dec 2026 17:59:00 +0800", "29 Dec 2026 17:59:00 +0800", "Tue, 29 Dec 2026 09:59:00 -0000")
     assert {one["date"], *map(wechat_feeds.when, same)} == {datetime(2026, 12, 29, 9, 59, tzinfo=timezone.utc)}
+
+
+def test_an_account_appears_under_its_present_name():
+    page = wechat_feed("t", "Tue, 29 Dec 2026 17:59:00 +0800", "正文").replace(b"<channel>", "<channel><title>看雪学苑</title>".encode())
+    assert [one["account"] for one in wechat_feeds.read(("看雪学院", "u"), get=lambda _: page)[1]] == ["看雪学苑"]
+
+
+def test_slow_feeds_do_not_hold_up_the_issue(tmp_path, monkeypatch, capsys):
+    for name, file in {"ACCOUNTS": "wechat.txt", "STATE": "state.json", "OUT": "list.json"}.items():
+        monkeypatch.setattr(wechat_feeds, name, tmp_path / file)
+    (tmp_path / "wechat.txt").write_text("甲 https://a/1\n乙 https://a/2\n", encoding="utf-8")
+    asked = []
+    one = article("一篇文章的标题", text="正文") | {"date": datetime.now(timezone.utc) - timedelta(hours=5)}
+    monkeypatch.setattr(wechat_feeds, "read", lambda feed: asked.append(feed[0]) or (feed[0], [one]))
+    assert wechat_feeds.main() == 0 and set(asked) == {"Doonsec", "Doonsec 精选", "甲", "乙"}
+    assert [one["title"] for one in json.loads((tmp_path / "list.json").read_text(encoding="utf-8"))["articles"]] == ["一篇文章的标题"]
+    monkeypatch.setattr(wechat_feeds, "GIVE_UP", 0)
+    assert wechat_feeds.main() == 0 and len(asked) == 4 and "4 of 4 feeds could not be read" in capsys.readouterr().out
 
 
 def test_an_intro_that_says_nothing_is_left_out():

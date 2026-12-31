@@ -15,6 +15,7 @@ import gzip
 import json
 import re
 import sys
+import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -30,7 +31,7 @@ ACCOUNTS, STATE, OUT = ROOT / "wechat.txt", ROOT / "state/wechat.json", ROOT / "
 DOONSEC = {"Doonsec 精选": "https://wechat.doonsec.com/rss/bayes_rss.xml", "Doonsec": "https://wechat.doonsec.com/rss/rss.xml"}
 BODY = "{http://purl.org/rss/1.0/modules/content/}encoded"
 SHANGHAI = timezone(timedelta(hours=8))
-AT_ONCE, SECONDS = 4, 30
+AT_ONCE, SECONDS, GIVE_UP = 4, 30, 120  # feeds at a time; seconds for one of them; seconds after which the rest is left out
 HANDED_ON = 23  # hours an article stays in the list after it was found, so that a page can be made again
 LATE = 4  # days after which an article is no news, even when it was found just now
 FIRST = 1  # days, the first time this runs
@@ -82,9 +83,10 @@ def read(feed: tuple[str, str], get=download) -> tuple[str, list[dict] | None]:
     """The articles in a feed, or None when it cannot be read."""
     name, url = feed
     try:
-        found = []
-        for item in ET.fromstring(get(url)).iterfind("channel/item"):
-            one = {"account": name, "title": words(item.findtext("title")), "link": (item.findtext("link") or "").strip(), "date": when(item.findtext("pubDate"))}
+        found, channel = [], ET.fromstring(get(url)).find("channel")
+        account = words(channel.findtext("title")) or name  # accounts change their names
+        for item in channel.iterfind("item"):
+            one = {"account": account, "title": words(item.findtext("title")), "link": (item.findtext("link") or "").strip(), "date": when(item.findtext("pubDate"))}
             if name in DOONSEC:
                 one |= {"account": words(item.findtext("author")), "intro": intro(item.findtext("description"), one["title"]), "text": ""}
             else:
@@ -129,8 +131,10 @@ def main() -> int:
         return 0
     now = datetime.now(timezone.utc)
     seen = json.loads(STATE.read_text(encoding="utf-8")).get("seen", {}) if STATE.exists() else {}
+    stop = time.monotonic() + GIVE_UP
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        found = dict(pool.map(read, [*accounts(ACCOUNTS.read_text(encoding="utf-8")), *DOONSEC.items()]))
+        found = dict(pool.map(lambda feed: read(feed) if time.monotonic() < stop else (feed[0], None),
+                              [*DOONSEC.items(), *accounts(ACCOUNTS.read_text(encoding="utf-8"))]))
     articles = fresh(found, seen, now)
     write(OUT, json.dumps({"made": now.isoformat(), "articles": [one | {"date": one["date"].isoformat()} for one in articles]}, ensure_ascii=False))
     write(STATE, json.dumps({"seen": seen}, ensure_ascii=False))
