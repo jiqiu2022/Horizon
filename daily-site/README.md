@@ -145,10 +145,10 @@ Hacker News、Telegram 和只有简介的条目，会先打开链接读完正文
 
 ## 公众号文章怎么来的
 
-「公众号」每天从两三百篇新文章里最多选 13 篇，多半是逆向、漏洞分析和 AI 工具。微信公众号没有 RSS，用的是三个免费公开的来源：
+「公众号」每天从三百篇左右的新文章里最多选 13 篇，多半是逆向、漏洞分析和 AI 工具。微信公众号没有 RSS，用的是三个免费公开的来源：
 
 - **[洞见微信聚合](https://wechat.doonsec.com)**：收集安全类公众号的文章，每天几百篇，更新快，还有一份它自己筛过的精选。只有标题，有时带一句简介。
-- **[Wechat2RSS](https://wechat2rss.xlab.app)** 和 **[BestBlogs](https://github.com/ginobefun/BestBlogs)**：给几百个公众号提供带全文的 RSS，这里读其中五十多个，名单在 `wechat.txt`。小众软件直接读它自己的网站。
+- **[Wechat2RSS](https://wechat2rss.xlab.app)** 和 **[BestBlogs](https://github.com/ginobefun/BestBlogs)**：给几百个公众号提供带全文的 RSS，这里读其中 160 个，名单在 `wechat.txt`。Wechat2RSS 归在「安全」里、近期还在更新的都读，AI 和技术类是挑过的。小众软件直接读它自己的网站。
 
 AI 先看所有标题和简介（有全文的看开头），选出有技术内容的，跳过漏洞通告、广告、活动、公司新闻和入门教程。当天新闻和论坛里已经说过的事也不再选。
 
@@ -156,7 +156,7 @@ AI 先看所有标题和简介（有全文的看开头），选出有技术内�
 
 要增减公众号，改 `wechat.txt`，一行一个名称和地址。两份列表在 [Wechat2RSS](https://wechat2rss.xlab.app/list/all) 和 [BestBlogs](https://github.com/ginobefun/BestBlogs/blob/main/opml/platforms/wechat.opml)。文章常常发布一天后才出现在那里，所以 `collect_wechat.py` 会记住见过哪些，晚到的也不会漏。
 
-每天大约用 1 万到 3 万 token，用的模型和开源项目一样。
+每天大约用 3 万到 4 万 token，用的模型和开源项目一样。
 
 ## 论坛汇总怎么来的
 
