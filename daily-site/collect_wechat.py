@@ -63,6 +63,12 @@ def words(text: str | None) -> str:
     return " ".join(re.sub(r"<[^>]+>|\\+(?=[\"'n])", " ", text).split())
 
 
+def intro(text: str | None, title: str) -> str:
+    """What stands under the title in WeChat, unless it is a disclaimer or the title again."""
+    said, bare = words(text), lambda text: re.sub(r"\W", "", text)
+    return "" if re.match(r"(免责)?声明", said) or bare(said) in bare(title) else said
+
+
 def when(text: str) -> datetime:
     """Doonsec's times are those of Shanghai and do not say so."""
     try:
@@ -73,14 +79,14 @@ def when(text: str) -> datetime:
 
 
 def read(feed: tuple[str, str], get=download) -> tuple[str, list[dict] | None]:
-    """The articles in a feed, or None when it cannot be read. `intro` is what stands under the title in WeChat."""
+    """The articles in a feed, or None when it cannot be read."""
     name, url = feed
     try:
         found = []
         for item in ET.fromstring(get(url)).iterfind("channel/item"):
             one = {"account": name, "title": words(item.findtext("title")), "link": (item.findtext("link") or "").strip(), "date": when(item.findtext("pubDate"))}
             if name in DOONSEC:
-                one |= {"account": words(item.findtext("author")), "intro": words(item.findtext("description")), "text": ""}
+                one |= {"account": words(item.findtext("author")), "intro": intro(item.findtext("description"), one["title"]), "text": ""}
             else:
                 one |= {"intro": "", "text": plain(item.findtext(BODY) or item.findtext("description") or "")}
             if one["title"]:

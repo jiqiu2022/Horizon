@@ -43,6 +43,7 @@ data/summaries/*.md
 data/html/
 data/forum/
 data/projects/
+data/wechat/
 data/subscribers.json
 data/mcp.secrets.json
 data/mcp-secrets.json
