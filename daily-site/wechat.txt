@@ -1,5 +1,8 @@
-# 日报读取的公众号，一行一个：名称，空格，RSS 地址。
-# 地址来自 Wechat2RSS 的公开列表：https://wechat2rss.xlab.app/list/all
+# 「公众号」一栏读取的账号，一行一个：名称，空格，RSS 地址。RSS 里要有文章正文，摘要才写得出来。
+# 地址来自两份公开列表：
+#   Wechat2RSS：https://wechat2rss.xlab.app/list/all
+#   BestBlogs：https://github.com/ginobefun/BestBlogs/blob/main/opml/platforms/wechat.opml
+# 安全类文章另外还从洞见微信聚合收集，不用列在这里，见 collect_wechat.py。
 
 # 逆向和安全
 看雪学院 https://wechat2rss.xlab.app/feed/0e026637254d450ae84c59f87d4e4fb4616651ca.xml
@@ -23,6 +26,12 @@ DarkNavy https://wechat2rss.xlab.app/feed/0d4ffa4a2127cb603c2da49daa678b0e780fd6
 OnionSec https://wechat2rss.xlab.app/feed/71d830505c0eb2d4e2627dbf1dfc2b2971bc240b.xml
 代码卫士 https://wechat2rss.xlab.app/feed/77cfc87fa0e7200d7ef74c8956eca2e44fd6a4ec.xml
 互联网安全内参 https://wechat2rss.xlab.app/feed/d5eb8577bf93aacdd7481ad0c3364939096b99a1.xml
+安全分析与研究 https://wechat2rss.xlab.app/feed/62ba31603ffe26b5a8eca9ddaa434ea612445c10.xml
+securitainment https://wechat2rss.xlab.app/feed/8dd9857e540441b90ee86986df74b5e1a96d2abb.xml
+白泽安全实验室 https://wechat2rss.xlab.app/feed/6bdf0d750e8c418f6ddfe8826c7a29f786a74aa4.xml
+奇安信技术研究院 https://wechat2rss.xlab.app/feed/77a8d89f12dcb0aa75a19731e474a63427089081.xml
+漏洞战争 https://wechat2rss.xlab.app/feed/a884cb33e3393db2f683c48d82012836295ec005.xml
+非尝咸鱼贩 https://wechat2rss.xlab.app/feed/255746ce1fb5befc63e2be00eb25795409048fcb.xml
 
 # AI 和技术
 机器之心 https://wechat2rss.xlab.app/feed/51e92aad2728acdd1fda7314be32b16639353001.xml
@@ -32,13 +41,30 @@ Datawhale https://wechat2rss.xlab.app/feed/4d620d988cb21cfeefd2263207221f0dc70df
 腾讯技术工程 https://wechat2rss.xlab.app/feed/9685937b45fe9c7a526dbc32e4f24ba879a65b9a.xml
 美团技术团队 https://wechat2rss.xlab.app/feed/eb4d04149424a874693a51c6fdda0dba8673f5e4.xml
 字节跳动技术团队 https://wechat2rss.xlab.app/feed/4025ea55575daf8bfd8227e68b28d9638b073267.xml
-阿里云开发者 https://wechat2rss.xlab.app/feed/c74ed6db00cfbf16f2a048a165b4453f982681f0.xml
+阿里云开发者 https://wechat2rss.bestblogs.dev/feed/39fc51b0b1316137e608c45da5dbbca4f9eb9538.xml
 得物技术 https://wechat2rss.xlab.app/feed/f3a42bd249ec6e8834ae761d8d0f85a949950944.xml
 小米技术 https://wechat2rss.xlab.app/feed/20bc9c3251b3c4f73d3b53aa1f1ab853d05d4cbc.xml
 哔哩哔哩技术 https://wechat2rss.xlab.app/feed/434235d4815fdb8447ff3127fc053ceb8b3aada6.xml
 Android 开发者 https://wechat2rss.xlab.app/feed/c2e44fa977abf95e4aabdd7059bbb8d1075a4720.xml
+腾讯云开发者 https://wechat2rss.bestblogs.dev/feed/6cec2c211479a5502896375860009782cf10c2ba.xml
+阿里技术 https://wechat2rss.bestblogs.dev/feed/6535a444e9651fecae3383363be7589acdebe2b6.xml
+大淘宝技术 https://wechat2rss.bestblogs.dev/feed/26fef2307bebc8673703f7e726982d8f56c9a219.xml
+InfoQ 中文 https://wechat2rss.bestblogs.dev/feed/13da94d7eb314b49fa251cb7e8399cae29d772db.xml
+
+# AI 用法和开源项目
+数字生命卡兹克 https://wechat2rss.bestblogs.dev/feed/ff621c3e98d6ae6fceb3397e57441ffc6ea3c17f.xml
+花叔 https://wechat2rss.bestblogs.dev/feed/ed3e181242a4622709081439d802523ecf7b78f2.xml
+歸藏的AI工具箱 https://wechat2rss.bestblogs.dev/feed/1c3e3571b1627d23ee9c64521a0b0a41d3fe2987.xml
+苍何 https://wechat2rss.bestblogs.dev/feed/0983601d38720c7bcb49825498e9b7b20b45f1f8.xml
+刘小排r https://wechat2rss.bestblogs.dev/feed/484d4199ae6c0b72ea01e7e0597a1f74933dfb62.xml
+卡尔的AI沃茨 https://wechat2rss.bestblogs.dev/feed/8a1fc997e5c742e91ad7c253836c28ca3a69ccb1.xml
+袋鼠帝AI客栈 https://wechat2rss.bestblogs.dev/feed/24d0930cc9f4f0c708182dc1c087d41e1f4cbd33.xml
+赛博禅心 https://wechat2rss.bestblogs.dev/feed/752c31ca0446b837339463fc5440539e20267d2f.xml
+逛逛GitHub https://wechat2rss.bestblogs.dev/feed/38be32e5376d852c13d3383e4d7a757fd9a55ff6.xml
+开源星探 https://wechat2rss.bestblogs.dev/feed/5ec4f11e82d610ac148704cfd0ab2fb239f52b66.xml
+HelloGitHub https://wechat2rss.bestblogs.dev/feed/e6cc80b97bf64eeef61cc5927c78ba6ce3356422.xml
 
 # 科技和软件
 极客公园 https://wechat2rss.xlab.app/feed/1a5aec98e71c707c8ca092bc2c255b9d4bac477d.xml
 差评 https://wechat2rss.xlab.app/feed/8d839de8dd3290a1f1be7a94423cccb30c1b087d.xml
-小众软件 https://wechat2rss.xlab.app/feed/3261d5a75cfef238650a2cabd4bbf99669c2f334.xml
+小众软件 https://www.appinn.com/feed/

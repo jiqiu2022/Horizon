@@ -24,7 +24,7 @@ sleep 2
 python3 collect_linuxdo.py || true  # linuxdo-all.xml and linuxdo-news.xml, in about 2 minutes
 python3 local/drop_repeats.py feeds/linuxdo-top.xml feeds/linuxdo-news.xml || true
 python3 collect_nodeseek.py || true  # cron keeps the rest of the day; see README.md
-python3 collect_wechat.py || true  # wechat.xml, from the accounts in wechat.txt
+python3 collect_wechat.py || true  # wechat.json, from the accounts in wechat.txt and from Doonsec
 [ ! -f state/github.json ] || timeout 120 python3 collect_github.py || true  # adds what today's posts link to; cron does the rest
 
 cd ..  # docker-compose.yml is in the repository root
@@ -73,6 +73,9 @@ cat "$SITE/logs/forum.log"
 if [ -n "${projects:-}" ]; then
     wait "$projects" || echo "WARNING: no open-source projects today" >&2
     cat "$SITE/logs/projects.log"
+fi
+if [ -f "$SITE/feeds/wechat.json" ]; then  # after the others: it leaves out what the news and the forums tell
+    extra wechat 2>&1 || echo "WARNING: no WeChat articles today" >&2
 fi
 
 # Horizon saves briefings readable only by the container user; let the server user read them too.
