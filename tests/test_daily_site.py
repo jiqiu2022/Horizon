@@ -1287,6 +1287,11 @@ def test_machines_rank_by_how_many_different_people_are_interested(watched):
     assert "offers 300 yuan extra" in ai.told["WRITE"][1] and "# Measured\n\n(none)" in ai.told["WRITE"][1]
 
 
+def test_a_price_that_no_post_contains_is_not_shown(watched):
+    day, _ = watched(dmit(**{"DMIT Pro 月付": ("甲", "ask", 0, PRO, "TINY 11.90 刀")}))
+    assert {one["name"]: one["price"] for one in day["machines"]} == {"EB": "", "Pro": "$11.9/月"}
+
+
 def test_different_spellings_are_one_host(watched):
     posts = {f"{host} {who}": (who, "ask", 0, [(host, "A", "")]) for host, who in (("Nextify", "甲"), ("NextifyNow", "乙"), ("nextify", "丙"), ("datawave", "甲"), ("datewave", "乙"), ("V.PS", "甲"), ("VPS.Town", "乙"))}
     day, _ = watched(posts, same=(("datawave", "datewave"),))

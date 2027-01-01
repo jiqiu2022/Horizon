@@ -129,7 +129,7 @@ WRITE = f"""You write one entry of a daily digest about servers that members of 
 
 The page shows the name of the machine, how many people write about it, and the measured lines. You add what helps a reader decide.
 
-- `price`: the regular price in the posts with its period, such as `$39.9/年`, or from the smallest size `¥19.99/月起`. Empty when they do not tell. Never what members ask or offer among themselves.
+- `price`: the regular price in the posts with its period, such as `$39.9/年`, or from the smallest size `¥19.99/月起`. With a discount that stays (循环优惠), the price after it. Empty when they do not tell. Never what members ask or offer among themselves, and never one you calculated.
 - `text`: one to three short sentences in Simplified Chinese, together 30 to 100 characters, the most useful first:
   - what you get for the price: processor, memory, traffic, bandwidth;
   - when members pay extra, for which size and how much: `棕榈泉有人加价 ¥4500 收`, and that the shop no longer sells it when the posts say so;
@@ -244,6 +244,10 @@ def measured(report: dict | None) -> str:
     return "; ".join(f"{carrier}: {report[carrier]['line']}, {report[carrier]['ms']} ms, {report[carrier]['loss']}% loss" for carrier in lines.CARRIERS if carrier in report) if report else "(none)"
 
 
+def numbers(text: str) -> set[float]:
+    return set(map(float, re.findall(r"\d+(?:\.\d+)?", text.replace(",", ""))))
+
+
 def telling(mention: dict) -> tuple:
     """Sorts the posts on a machine: one that names it in the title is about it, others may only mention it."""
     title = key(mention["post"]["title"])
@@ -257,8 +261,10 @@ async def write(desk: Desk, machine: dict) -> dict:
     extra = {one["post"]["id"]: f", offers {one['extra']:.0f} yuan extra" if one["extra"] else "" for one in mentions}
     listed = "\n\n".join(f"## {one['act']}{extra[one['post']['id']]}\nTitle: {one['post']['title']}\nText: {one['post']['text'][:WRITE_CHARS] or '(none)'}" for one in mentions[:WRITE_POSTS])
     told = await desk.edited(Written, WRITE, f"# The machine\n\n{machine['host']} {machine['name']}\n\n# Measured\n\n{measured(machine['lines'])}\n\n# Posts\n\n{listed}") or Written(text="")
+    # It once made a price of its own from another one and a discount.
+    found = numbers(told.price) <= numbers(" ".join(f"{one['post']['title']} {one['post']['text']}" for one in mentions))
     return {name: value for name, value in machine.items() if name not in ("mentions", "who")} | {
-        "price": told.price.strip(), "text": told.text.strip(), "line": told.line.strip(),
+        "price": told.price.strip() if found else "", "text": told.text.strip(), "line": told.line.strip(),
         "posts": [{name: one["post"][name] for name in ("title", "url", "time")} | {"act": one["act"]} for one in mentions]}
 
 
