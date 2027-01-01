@@ -1304,12 +1304,13 @@ def test_posts_that_name_a_known_host_are_read_again(watched):
 def test_tests_of_the_last_days_count_but_not_older_ones(watched):
     url = lambda end: f"{REPORT_URL}{end}"
     posts = dmit(**{"测 Pro": ("丙", "test", 0, PRO, url("a")), "测两台": ("丙", "test", 0, PRO + EB, url("b")), "旧的 EB": ("丙", "test", 0, EB, url("c"))})
-    before = [{"machines": [{"host": "DMIT", "name": "EB", "who": [machines.who("甲"), machines.who("壬")]}], "tests": [{"machine": "DMIT EB", "people": 9} | report("2026-12-30 21:00", "9929", 7)]},
-              {"machines": [], "tests": [{"machine": "DMIT EB", "people": 9} | report("2026-12-29 21:00", "4837", 9), {"machine": "别家 A", "people": 1} | report("2026-12-29 21:00", "163", 20)]}]
+    # Yesterday EB was on the page and somebody else asked about it, the day before one person was too few for the page.
+    before = [{"machines": [{"host": "DMIT", "name": "EB"}], "who": {"dmiteb": [machines.who("甲"), machines.who("壬")]}, "tests": [{"machine": "DMIT EB", "people": 9} | report("2026-12-30 21:00", "9929", 7)]},
+              {"machines": [], "who": {"dmitpro": [machines.who("癸")]}, "tests": [{"machine": "DMIT EB", "people": 9} | report("2026-12-29 21:00", "4837", 9), {"machine": "别家 A", "people": 1} | report("2026-12-29 21:00", "163", 20)]}]
     day, ai = watched(posts, before, {url("a"): (0, "163/CN2 GT", 30), url("b"): (0, "CMI", 99), url("c"): (30, "CMI", 99)})
     eb, pro = day["machines"]
     assert pro["lines"]["电信"] == {"line": "163/CN2 GT", "ms": 150, "loss": 30} and eb["lines"]["电信"]["line"] == "9929"  # from yesterday
-    assert (eb["people"], eb["week"], pro["week"]) == (4, 5, 3)
+    assert (eb["people"], eb["week"], pro["people"], pro["week"]) == (4, 5, 3, 4) and day["who"]["dmiteb"] == sorted(map(machines.who, "甲乙丙戊"))
     assert [(row["line"], [(test["machine"], test["loss"]) for test in row["tests"]]) for row in day["lines"]["电信"]] == [("9929", [("DMIT EB", 7)]), ("163", [("DMIT Pro", 30), ("别家 A", 20)])]
     assert [test["machine"] for test in day["tests"]] == ["DMIT Pro"]  # what today adds
     assert "电信: 163/CN2 GT, 150 ms, 30% loss" in "".join(ai.told["WRITE"]) and "# Known names\n\nEB\n" in ai.told["JOIN"][0]
@@ -1347,7 +1348,7 @@ def server_site(forum_site):
     url = {post["id"]: post["url"] for post in day["posts"]}
     told = [url[topic["posts"][0]] for topic in day["topics"][:2]]
     post = lambda n, act="test": {"title": f"帖子 <b>{n}", "url": told[n] if n < 2 else f'https://www.nodeseek.com/{n}"x', "time": "", "act": act}
-    machine = {"host": "DMIT", "name": "洛杉矶 <i>", "who": [], "people": 12, "week": 20, "want": 3, "sell": 2, "tests": 1, "extra": [100, 4500], "price": "$11.9/月", "text": "一核 <script>。", "line": "",
+    machine = {"host": "DMIT", "name": "洛杉矶 <i>", "people": 12, "week": 20, "want": 3, "sell": 2, "tests": 1, "extra": [100, 4500], "price": "$11.9/月", "text": "一核 <script>。", "line": "",
                "lines": {"url": "https://tcpquality.ibsgss.uk/r/a", "at": "2026-12-28 21:23", "count": 3, "电信": {"line": "163/CN2 GT", "ms": 165, "loss": 48}, "移动": {"line": "CMIN2", "ms": 83, "loss": 5}}, "posts": [post(n) for n in range(12)]}
     other = machine | {"host": "小店", "name": "香港", "people": 4, "week": 4, "want": 0, "sell": 0, "extra": [], "price": "", "text": "", "line": "三网 <b>", "lines": None, "posts": [post(20, "offer")]}
     test = lambda name, loss: {"machine": name, "loss": loss, "url": f"https://tcpquality.ibsgss.uk/r/{name}"}

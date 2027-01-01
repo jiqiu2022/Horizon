@@ -257,7 +257,7 @@ async def write(desk: Desk, machine: dict) -> dict:
     extra = {one["post"]["id"]: f", offers {one['extra']:.0f} yuan extra" if one["extra"] else "" for one in mentions}
     listed = "\n\n".join(f"## {one['act']}{extra[one['post']['id']]}\nTitle: {one['post']['title']}\nText: {one['post']['text'][:WRITE_CHARS] or '(none)'}" for one in mentions[:WRITE_POSTS])
     told = await desk.edited(Written, WRITE, f"# The machine\n\n{machine['host']} {machine['name']}\n\n# Measured\n\n{measured(machine['lines'])}\n\n# Posts\n\n{listed}") or Written(text="")
-    return {name: value for name, value in machine.items() if name != "mentions"} | {
+    return {name: value for name, value in machine.items() if name not in ("mentions", "who")} | {
         "price": told.price.strip(), "text": told.text.strip(), "line": told.line.strip(),
         "posts": [{name: one["post"][name] for name in ("title", "url", "time")} | {"act": one["act"]} for one in mentions]}
 
@@ -308,13 +308,14 @@ async def watch(client, posts: list[dict], before: list[dict], say=print, judge=
     if desk.refused:
         say(f"Machines: no answer, so another model did it: {dict(desk.refused)}")
     talk = sorted(((host, len(people(found))) for host, found in hosts.items()), key=lambda one: -one[1])
-    return {"seen": len(posts), "trades": sum(post["section"] == "trade" for post in posts), "machines": written, "tests": tests, "lines": by_line(list(newest.values())), "topics": talked_about(posts), "hosts": dict(talk[:HOSTS_SHOWN])}
+    return {"seen": len(posts), "trades": sum(post["section"] == "trade" for post in posts), "machines": written, "tests": tests,
+            "lines": by_line(list(newest.values())), "topics": talked_about(posts), "hosts": dict(talk[:HOSTS_SHOWN]),
+            "who": {key(full_name(one)): one["who"] for one in machines if one["name"] and one["who"]}}  # also those not on the page
 
 
 def in_a_week(machine: dict, before: list[dict]) -> int:
     """How many different people were interested in the last week, today included."""
-    same = [one["who"] for day in before for one in day["machines"] if key(full_name(one)) == key(full_name(machine))]
-    return len(set(machine["who"]).union(*same))
+    return len(set(machine["who"]).union(*(day["who"].get(key(full_name(machine)), ()) for day in before)))
 
 
 def days_before(today: str) -> list[dict]:
