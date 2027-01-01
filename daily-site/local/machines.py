@@ -80,7 +80,7 @@ class Written(BaseModel):
 
 
 SLANG = """NodeSeek slang: 鸡, 小鸡 = VPS; 杜甫, 独服 = dedicated server; 大盘鸡 = storage VPS; 家宽 = residential IP; 双 ISP = an address that databases list as a broadband provider's; 传家宝 = a rare cheap plan people keep; 绝版 = no longer sold; 溢价 = paid on top of the remaining prepaid value; 剩余价值, 余值 = that value; 带价 = name your price; 原邮 = with the original mailbox; PP = PayPal; push = moved to the buyer's account; 吃灰 = unused; 摸摸 = try it out; 灵车 = a host that may vanish; 送中 = Google takes the address for China; 被打 = under attack; TQ, NQ = test reports; MJJ = forum members; 三网 = the three Chinese carriers.
-Names of hosts: 搬瓦工 (瓦工, bwg, BandwagonHost; sells MEGABOX, MINIBOX, THE PLAN), DMIT (大妈; sells the lines Pro, EB, and T1 in 洛杉矶 as LAX, in 香港 as HKG, and in 东京 as TYO; PalmSpring 棕榈泉 and Malibu are sizes of its 洛杉矶 Pro, Corona and POCKET of its 洛杉矶 EB, 维多利亚 of its 香港 Pro, Shinagawa 品川 of its 东京 Pro), 绿云 (GreenCloud), V.PS (小秘书, xTom), RFCHost (RFC), VMISS, GoMami (狗妈), 咸鱼云 (SaltyFish), 六六云 (66云, 666Clouds), 云悠 (yunyoo), SadIDC (伤心的云), 狗云 (DogYun), 斯巴达 (Spartan Host), 魔方云 (CubeCloud), Panstar (派大星), PPFlight (PPF), 白丝云 (Cloudsilk), 野草云 (Yecao), ColoCrossing (CCS), RackNerd (RN), Raksmart (rak), Netcup (NC), 甲骨文 (Oracle Cloud, OCI, 龟壳, 龟云), 华纳云 (华纳, hncloud). Write the first name; any other host as its posts write it."""
+Names of hosts: 搬瓦工 (瓦工, bwg, BandwagonHost; sells MEGABOX, MINIBOX, THE PLAN), DMIT (大妈; sells the lines Pro, EB, and T1 in 洛杉矶 as LAX, in 香港 as HKG, and in 东京 as TYO; PalmSpring 棕榈泉, Malibu, and Pro WEE are sizes of its 洛杉矶 Pro, Corona and POCKET of its 洛杉矶 EB, 维多利亚 of its 香港 Pro, Shinagawa 品川 of its 东京 Pro), 绿云 (GreenCloud), V.PS (小秘书, xTom), RFCHost (RFC), VMISS, GoMami (狗妈), 咸鱼云 (SaltyFish), 六六云 (66云, 666Clouds), 云悠 (yunyoo), SadIDC (伤心的云), 狗云 (DogYun), 斯巴达 (Spartan Host), 魔方云 (CubeCloud), Panstar (派大星), PPFlight (PPF), 白丝云 (Cloudsilk), 野草云 (Yecao), ColoCrossing (CCS), RackNerd (RN), Raksmart (rak), Netcup (NC), 甲骨文 (Oracle Cloud, OCI, 龟壳, 龟云), 华纳云 (华纳, hncloud). Write the first name; any other host as its posts write it."""
 
 READ = f"""# Role
 
@@ -93,7 +93,7 @@ You read NodeSeek, a Chinese forum about servers, to find out which servers its 
 One item for every post that is about a server of a named host: a VPS, a dedicated server, a server with a residential address, or one on a private line.
 
 - `machines`: each server the post is about. Most posts have one.
-  - `host`: the name of the host.
+  - `host`: the name of the host. Some products tell it: `prowee`, 棕榈泉, and `malibu` are DMIT's, `megabox` is 搬瓦工's.
   - `plan`: what people call this product, without the size of its parts: `LAX.EB.WEE`, `MEGABOX-PRO`, `C.Pre`, `日本软银 6666`, `德国 9929 年付特价`, `RS 1000 G12`. When it has no other name than its regular price, that: `10.8 元月付`. Empty when the post is about the host as a whole.
   - `place`: the city or country in Chinese, such as `洛杉矶`, `香港`, `东京`. Empty when the post does not tell.
 - `act`: what the author does.
@@ -174,10 +174,10 @@ async def read_posts(desk: Desk, posts: list[dict]) -> tuple[list[dict], int]:
         return [mention for part in found if part for mention in part], sum(len(batch) for batch, part in zip(batches, found) if part is None)
 
     mentions, unread = await every(posts)
-    # A second look at those it left out although their title names a host that it found elsewhere.
-    hosts = {name for mention in mentions if len(name := mention["host"].lower()) > 2}
+    # A second look at those it left out although they name a host or a product that it found elsewhere.
+    names = {name for mention in mentions for name, least in ((key(mention["host"]), 3), (key(mention["plan"]), 6)) if len(name) >= least}
     seen = {mention["post"]["id"] for mention in mentions}
-    more, _ = await every([post for post in posts if post["id"] not in seen and any(host in post["title"].lower() for host in hosts)])
+    more, _ = await every([post for post in posts if post["id"] not in seen and any(name in key(post["title"] + post["text"][:READ_CHARS]) for name in names)])
     return mentions + more, unread
 
 

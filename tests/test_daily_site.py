@@ -1294,11 +1294,12 @@ def test_different_spellings_are_one_host(watched):
     assert [(one["host"], one["name"], one["people"]) for one in day["machines"]] == [("Nextify", "A", 3)]
 
 
-def test_posts_that_name_a_known_host_are_read_again(watched):
-    posts = dmit(**{"DMIT Pro 漏掉的": ("庚", "test", 0, PRO)}) | {"今天吃什么": ("辛", "talk", 0, [])}
-    day, ai = watched(posts, late=("DMIT Pro 漏掉的",))
-    assert {one["name"]: one["people"] for one in day["machines"]} == {"EB": 4, "Pro": 4} and len(ai.told["READ"]) == 2
-    assert "漏掉的" in ai.told["READ"][1] and "今天吃什么" not in ai.told["READ"][1]
+def test_posts_that_name_a_known_host_or_product_are_read_again(watched):
+    """In the title or the text, and however it is written: Pro.TINY is also pro tiny."""
+    late = {"漏掉的 dmit": ("庚", "test", 0, PRO), "还能买什么": ("壬", "ask", 0, PRO, "DMIT 行吗"), "溢价收 pro tiny": ("癸", "want", 0, PRO)}
+    day, ai = watched(dmit(**late) | {"今天吃什么": ("辛", "talk", 0, [])}, late=tuple(late))
+    assert {one["name"]: one["people"] for one in day["machines"]} == {"EB": 4, "Pro": 6} and len(ai.told["READ"]) == 2
+    assert all(title in ai.told["READ"][1] for title in late) and "今天吃什么" not in ai.told["READ"][1]
 
 
 def test_tests_of_the_last_days_count_but_not_older_ones(watched):
