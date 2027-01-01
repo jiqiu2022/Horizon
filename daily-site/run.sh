@@ -41,8 +41,8 @@ else
     echo "WARNING: could not add Pillow to $image; this issue will have no pictures" >&2
 fi
 
-# The forum overview and the choice of open-source projects are made at the same time as the issue, and can fail
-# without harming it.
+# The forum overview, the servers NodeSeek is watching, and the choice of open-source projects are made at the same
+# time as the issue, and can fail without harming it.
 extra() {
     timeout --signal=TERM --kill-after=30s 1200s \
         docker compose run --rm -T -v "$SITE/feeds:/feeds:ro" -v "$SITE/local:/local:ro" -e PYTHONPATH=/app \
@@ -50,6 +50,8 @@ extra() {
 }
 extra forum > "$SITE/logs/forum.log" 2>&1 &
 forum=$!
+extra machines > "$SITE/logs/machines.log" 2>&1 &
+machines=$!
 if [ -f "$SITE/feeds/github.json" ]; then  # written by collect_github.py, which cron runs; see README.md
     extra projects > "$SITE/logs/projects.log" 2>&1 &
     projects=$!
@@ -70,6 +72,8 @@ timeout --signal=TERM --kill-after=60s 3600s \
 
 wait "$forum" || echo "WARNING: no forum overview today" >&2
 cat "$SITE/logs/forum.log"
+wait "$machines" || echo "WARNING: no servers and lines today" >&2
+cat "$SITE/logs/machines.log"
 if [ -n "${projects:-}" ]; then
     wait "$projects" || echo "WARNING: no open-source projects today" >&2
     cat "$SITE/logs/projects.log"

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Keep a rolling day of NodeSeek posts, because its RSS feed only holds the newest 20.
 
-Run every few minutes from cron. Writes two feeds, which run.sh hands on:
+Run every few minutes from cron. Writes three feeds, which run.sh hands on:
   feeds/nodeseek.xml       for Horizon, without chat, private trading and plain questions
   feeds/nodeseek-all.xml   for the forum overview (local/forum.py), only without private trading
+  feeds/nodeseek-trade.xml sales between members, to see which servers they want (local/machines.py)
 """
 import json
 import os
@@ -16,7 +17,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-STORE, FEED, ALL = ROOT / "state/nodeseek.json", ROOT / "feeds/nodeseek.xml", ROOT / "feeds/nodeseek-all.xml"
+STORE, FEED = ROOT / "state/nodeseek.json", ROOT / "feeds/nodeseek.xml"
+ALL, SALES = ROOT / "feeds/nodeseek-all.xml", ROOT / "feeds/nodeseek-trade.xml"
 URL = "https://rss.nodeseek.com/"
 USER_AGENT = "Horizon/2.1.0 (+https://github.com/Thysrael/Horizon)"
 KEEP_HOURS = 26
@@ -97,6 +99,7 @@ def main() -> int:
         chosen = first + [rest[i * len(rest) // room] for i in range(min(room, len(rest)))]
     save(FEED, dict(chosen))
     save(ALL, {k: p for k, p in posts.items() if p["section"] not in PRIVATE})
+    save(SALES, {k: p for k, p in posts.items() if p["section"] == "trade"})
     if "-v" in sys.argv:
         print(f"{len(posts)} posts kept, {len(chosen)} passed to Horizon")
         for _, p in sorted(posts.items(), reverse=True):

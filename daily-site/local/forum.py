@@ -11,8 +11,8 @@ Runs inside the Horizon container and writes data/forum/YYYY-MM-DD.json, which b
 5. Check: for each topic the AI reads its posts again, drops those about something else, and sums it up. Those left
    out get a second look together.
 6. Choose: for each forum an editor sees all its topics and useful single posts at once, puts together what belongs
-   together, and keeps the best: Linux.do is read for AI, NodeSeek for servers (FORUMS). It also sees the last
-   overview, so that old news does not come back. Entries that would still read as a repetition are joined.
+   together, and keeps the best: Linux.do is read for AI, NodeSeek for what happened at hosts (FORUMS). It also sees the
+   last overview, so that old news does not come back. Entries that would still read as a repetition are joined.
 7. Write: the AI reads the posts of each entry in full and writes its title and text, or drops it when there is
    nothing in it.
 """
@@ -87,13 +87,16 @@ SKIPPED = {
 APART = {"ad", "life", "chat"}  # never looked at again; questions still show how many people have a problem
 USEFUL = 2  # single posts need this value to be a candidate
 CANDIDATES = 450
-# The page has one part per forum: what is written below its name, how many entries it gets, its first categories (the
-# others follow in the order above), and what the editor is told about it.
+# The page has one part per forum: how many entries it gets, its first categories (the others follow in the order above),
+# and what the editor is told about it. machines.py adds which servers NodeSeek is watching.
 FORUMS = {
-    "Linux.do": ("AI 消息、羊毛和玩法", 20, ("ai-news", "ai-deal", "jailbreak", "reverse", "security"), """The readers are developers who use AI tools every day and like a good bargain. They look for AI news, free or cheaper AI, jailbreaks, reverse engineering, security, methods, and tools.
+    "Linux.do": (20, ("ai-news", "ai-deal", "jailbreak", "reverse", "security"), """The readers are developers who use AI tools every day and like a good bargain. They look for AI news, free or cheaper AI, jailbreaks, reverse engineering, security, methods, and tools.
 They asked to see `jailbreak`, `reverse`, and `security` as categories of their own: keep one to four entries of each when there are candidates, even if they matter less than the rest. For `jailbreak` put posts about the same model together: whether known ways still work on it, how strict it has become."""),
-    "NodeSeek": ("值得看的线路和服务器", 16, ("vps", "server", "deal", "security"), """The readers look for a good line or server: which plan is worth buying and why, and what changed at the hosts. Most entries should be about that, and most of these about plans (`vps`). Of everything else keep only the best few.
-A plan is worth an entry when the candidate names the host and gives place and price or line, and a reader can see why it is interesting: cheap for what it offers, a line that is good for one of the Chinese carriers, a described result, much interest, or a warning not to buy it. Not second-hand sales between members."""),
+    "NodeSeek": (10, ("server", "vps", "deal", "security"), """The readers look for a good line or server. Right above your part the page already shows the servers that most members write about, with price, line, test results, and experience. So they want from you what is not there:
+- First what changed at hosts and networks (`server`): prices, rules, attacks, outages, maintenance, new places, closing down. One entry for each host.
+- Then at most three new offers that anyone can still take and that are clearly better than usual (`vps`, `deal`), when the candidate names the host, place, and price.
+- Then the best few of everything else, such as security and methods.
+Leave out reviews, test logs, and restocks of single plans, and sales between members."""),
 }
 HOSTING = {"vps", "server"}
 ENOUGH, FEWEST = 40, 5  # with so many candidates, an answer with fewer entries is not complete
@@ -230,7 +233,7 @@ CHECK = f"""You get posts from Chinese tech forums that were grouped because the
 Return valid JSON only: {{"title": "...", "summary": "...", "keep": [1, 2]}}"""
 
 def choose_prompt(forum: str) -> str:
-    _, most, _, readers = FORUMS[forum]
+    most, _, readers = FORUMS[forum]
     return f"""# Role
 
 You are the editor of the {forum} part of a daily digest of Chinese tech forums. Its readers do not read the forums and want only what was worth knowing, each thing once. {UNTRUSTED}
@@ -281,7 +284,7 @@ WRITE = f"""You write one entry of a daily digest of Chinese tech forums, from t
 - `title`: a headline in Simplified Chinese, at most 26 characters, that already tells the news: name the product and say what happened or what you get. Not "多帖讨论……" or "……引发热议".
 - `summary`: one to three sentences in Simplified Chinese, 40 to 130 characters, with the facts a reader needs and the title does not give: what exactly changed, the price or amount, who can get it, until when, how to take it or what to do, how sure it is. Do not start with "多帖称" or "有帖子称": say the thing itself, and mark what is only claimed with "发帖人称" or "尚未证实" where it matters. Do not count posts, do not describe the discussion, do not repeat the title.
   Use only what the posts say. Do not explain how to get around identity checks, bans, regional or payment rules, or safety limits: never name the card, address, network, or region that worked, and never suggest buying an account; say only that posts discuss it. On reverse engineering, attacks, and jailbreaks say what it is about, which product, version, or model is concerned, what was found, and what to do as an affected user, but not how it is done: no prompts, commands, steps, settings, or tricks, not even as a hint such as "asking again helps"; the link leads there. Leave out anything sexual, and anything about minors. Never copy invitation codes, redemption codes, keys, passwords, or contact details.
-- For a server plan, the title gives host, place, and price. The text gives what the posts tell of configuration, traffic, line for each carrier, renewal price, and test results or experience, as the poster's own. Many posts hold only the start of a test log: then say nothing about quality, and that test reports are in the posts.
+- For a server plan, the title gives host, place, and price. The text gives what the posts tell of configuration, traffic, line for each carrier, renewal price, and experience, as the poster's own. Say nothing about what they do not tell, and not that test reports are in the posts.
 - `useful`: false when, after reading, there is nothing in it for a reader: no facts, only questions, advertising, an offer that is already over.
 
 Return valid JSON only: {{"title": "...", "summary": "...", "keep": [1, 2], "useful": true}}"""
@@ -302,7 +305,7 @@ def read_feed(path: Path) -> list[dict]:
         if text.startswith("（话题已被作者删除") or get("title") == "此话题已被删除":
             continue
         site = "NodeSeek" if "nodeseek.com" in get("link") else "Linux.do"
-        posts.append({"site": site, "section": get("category"), "title": get("title"), "url": get("link"), "text": text,
+        posts.append({"site": site, "section": get("category"), "author": get("author"), "title": get("title"), "url": get("link"), "text": text,
                       "time": parsedate_to_datetime(get("pubDate")).astimezone(timezone.utc).isoformat(),
                       "replies": max(int(counts[1]) - 1, 0) if counts else None})
     return posts
@@ -529,7 +532,7 @@ async def choose_part(desk: Desk, forum: str, found: list[dict], before: list[di
         if numbers and entry.category in CATEGORIES:
             used.update(numbers)
             entries.append({"name": entry.name.strip(), "category": entry.category, "forum": forum, "parts": [order[n - 1] for n in numbers]})
-    return entries[:FORUMS[forum][1]]
+    return entries[:FORUMS[forum][0]]
 
 
 async def join_repeated(desk: Desk, entries: list[dict]) -> list[dict]:
@@ -618,18 +621,21 @@ def connect(ai):
     return client
 
 
-def overview(usual, posts: list[dict], before: list[dict], say=print) -> dict:
-    """Sort the posts at OpenAI when there is a key for it, otherwise or when that fails with the usual settings."""
+def at_best(usual, work, say=print):
+    """Do `work(client, judge, editor)` at OpenAI when there is a key for it, otherwise or when that fails with the usual settings."""
     from src.models import AIConfig
     choices = [(AIConfig(**OPENAI), OPENAI_SECONDS)] if os.getenv(OPENAI["api_key_env"], "").strip() else []
     for ai, seconds in [*choices, (usual, None)]:
-        work = sort_posts(connect(ai), copy.deepcopy(posts), say, connect(expert(ai, JUDGES)), connect(expert(ai, EDITORS)), before)
         try:
-            return asyncio.run(asyncio.wait_for(work, seconds))
+            return asyncio.run(asyncio.wait_for(work(connect(ai), connect(expert(ai, JUDGES)), connect(expert(ai, EDITORS))), seconds))
         except (Exception, SystemExit) as exc:
             if ai is usual:
                 raise
-            say(f"WARNING: no overview from {host(ai)} ({type(exc).__name__}: {exc}), starting again with the model in config.json")
+            say(f"WARNING: no answer from {host(ai)} ({type(exc).__name__}: {exc}), starting again with the model in config.json")
+
+
+def overview(usual, posts: list[dict], before: list[dict], say=print) -> dict:
+    return at_best(usual, lambda client, judge, editor: sort_posts(client, copy.deepcopy(posts), say, judge, editor, before), say)
 
 
 def last_digest(today: str) -> list[dict]:
@@ -656,7 +662,7 @@ def main() -> None:
     usage = get_usage_snapshot()
     print(f"Forum: {usage.total_input_tokens + usage.total_output_tokens:,} tokens (in: {usage.total_input_tokens:,}, out: {usage.total_output_tokens:,})")
     for post in result["posts"]:
-        del post["text"]  # the page does not need it
+        del post["text"], post["author"]  # the page does not need them
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"{now:%Y-%m-%d}.json"
     path.with_suffix(".tmp").write_text(json.dumps({"made": now.isoformat(), **result}, ensure_ascii=False), encoding="utf-8")
