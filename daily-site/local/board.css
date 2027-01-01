@@ -18,7 +18,7 @@ html{font-size:clamp(16px,12px + .3vw,20px);scroll-behavior:smooth;-webkit-text-
 body{margin:0;background:var(--ground);color:var(--ink);font:1rem/1.75 Archivo,system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;overflow-wrap:anywhere}
 a{color:var(--link);text-underline-offset:.2em;text-decoration-thickness:1px}
 :is(a,summary):focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-h1,h2,h3,h4,p,ul{margin:0}
+h1,h2,h3,h4,h5,p,ul,dl,dd{margin:0}
 summary{cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
 
@@ -52,10 +52,10 @@ article{min-width:0;padding:1rem 0 1.2rem;border-top:1px solid var(--line)}
 article:has(details[open] h4){grid-row:span 4}
 article:has(figure):has(details[open] h4){grid-row:span 6}
 article:has(details[open]>.more>ul:first-child>li:nth-child(4)){grid-row:span 2}
-h3{font-size:1.2rem;line-height:1.4;font-weight:700;text-wrap:pretty}
-h3 a{color:inherit;text-decoration:none}
-h3 a:hover{text-decoration:underline;text-decoration-thickness:2px}
-h3 a:visited{color:var(--soft)}
+article>:is(h3,h4){font-size:1.2rem;line-height:1.4;font-weight:700;text-wrap:pretty}
+article>:is(h3,h4) a{color:inherit;text-decoration:none}
+article>:is(h3,h4) a:hover{text-decoration:underline;text-decoration-thickness:2px}
+article>:is(h3,h4) a:visited{color:var(--soft)}
 .lead{margin-top:.35rem;line-height:1.7}
 .lead :is(p,ul,ol)+:is(p,ul,ol){margin-top:.6rem}
 article:has(.more):not(:has(details[open])) .lead{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
@@ -75,6 +75,21 @@ i.doubt{color:var(--accent)}
 .more>ul:first-child{margin-top:.5rem}
 .more small{color:var(--soft);white-space:nowrap}
 .more h4~p>a:only-child{display:inline-block;margin-top:.8rem}
+/* a part of a section, and what was measured */
+section>h3{grid-column:1/-1;margin:1.8rem 0 .6rem;font-size:1.35rem;line-height:1.3;font-weight:800}
+section>h2+h3{margin-top:0}
+section>h3+p{margin:-.4rem 0 .8rem;font-size:.9375rem}
+article>h4:has(span){display:flex;justify-content:space-between;gap:1rem}
+article>h4>b{white-space:nowrap;font-weight:600}
+article>h4 small{margin-left:.4em;font-size:.9375rem;font-weight:400;color:var(--soft)}
+.lines{display:flex;flex-wrap:wrap;gap:.1rem 1.6rem;margin-top:.45rem;font-size:.9375rem}
+.lines div{display:flex;gap:.5em}
+.lines dt,article th{color:var(--soft);font-weight:400}
+article table{width:100%;margin-top:.5rem;border-collapse:collapse;font-size:.9375rem;line-height:1.6}
+article :is(th,td){padding:.2rem 1rem .2rem 0;text-align:left;vertical-align:top}
+article tr:not(:first-child)>th{color:inherit;white-space:nowrap}
+.more h5{margin-top:.9rem;font-size:.9375rem;font-weight:700}
+.ways a{margin-right:1.4rem}
 code{font-size:.9em;background:color-mix(in srgb,var(--line) 55%,transparent);padding:.1em .3em}
 
 /* a picture is small beside the text until the story is open */
@@ -104,10 +119,11 @@ header nav{gap:.75rem;font-size:.9375rem}
 .jump small{display:none}
 .jump a:target-current{text-decoration:none;color:var(--link)}
 section{padding-top:1.3rem}
-h3{font-size:1.125rem}
+article>:is(h3,h4){font-size:1.125rem}
 article:not(:has(details[open])) figure{width:7.5rem;margin-left:1rem}
 details{clear:right}
 }
+@media(max-width:40rem){.lines{display:grid;grid-template-columns:repeat(3,max-content) 1fr;gap:0 .9rem}.lines div{display:contents}}
 @media(max-width:23rem){h1 small{display:none}.jump{gap:.4rem}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 @media print{header{position:static}header nav{display:none}}

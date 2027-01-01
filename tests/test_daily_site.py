@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -16,6 +17,7 @@ from html import escape as html_escape
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from bs4 import BeautifulSoup
 
@@ -290,22 +292,22 @@ def test_only_allowed_linuxdo_feeds_are_fetched():
     assert "linux.do/c/" not in (SITE / "run.sh").read_text(encoding="utf-8")
 
 
-def test_nodeseek_feed_for_the_overview_has_all_but_private_trades(tmp_path, monkeypatch):
-    now = format_datetime(datetime.now(timezone.utc), usegmt=True)
-    sections = {"1": "tech", "2": "daily", "3": "trade", "4": "carpool"}
-    posts = {n: {"title": f"第 {n} 帖怎么样？", "link": n, "text": "正文", "section": section, "author": "某人", "date": now}
-             for n, section in sections.items()}
-    for name in ("STORE", "FEED", "ALL"):
-        monkeypatch.setattr(collector, name, tmp_path / name)
-    collector.STORE.write_text(json.dumps(posts), encoding="utf-8")
-    items = "".join(f"<item><guid>{n}</guid><title>{p['title']}</title><link>{n}</link><category>{p['section']}</category>"
-                    f"<pubDate>{now}</pubDate></item>" for n, p in posts.items())
-    curl = SimpleNamespace(stdout=f"<rss><channel>{items}</channel></rss>".encode())
-    monkeypatch.setattr(collector.subprocess, "run", lambda *a, **k: curl)
+def test_nodeseek_posts_are_kept_in_three_feeds(tmp_path, monkeypatch):
+    """Runs a copy of the program in a folder of its own, where only the download is replaced."""
+    program, now = load(shutil.copy(SITE / "collect_nodeseek.py", tmp_path)), format_datetime(datetime.now(timezone.utc), usegmt=True)
     monkeypatch.setattr(sys, "argv", ["collect_nodeseek.py"])
-    assert collector.main() == 0
-    site = "https://www.nodeseek.com"
-    assert links(collector.FEED) == [site] and sorted(links(collector.ALL)) == ["1", "2", site]  # the questions are for the overview only
+
+    def run(**posts: tuple[str, str]) -> int:
+        items = "".join(f"<item><guid>{n}</guid><title>{title}</title><link>{n}</link><category>{section}</category><pubDate>{now}</pubDate></item>"
+                        for n, (section, title) in posts.items())
+        monkeypatch.setattr(program.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=f"<rss><channel>{items}</channel></rss>".encode()))
+        return program.main()
+
+    assert run(a=("tech", "面板怎么装？"), b=("daily", "早上好"), c=("trade", "收 DMIT")) == 0
+    assert run(c=("trade", "收 DMIT"), d=("carpool", "拼车"), e=("review", "出一台闲置"), f=("review", "DMIT 实测")) == 0
+    found = {path.name: sorted(links(path)[1:]) for path in (tmp_path / "feeds").iterdir()}
+    # Questions are for the forum overview only, sales for machines.py.
+    assert found == {"nodeseek.xml": ["f"], "nodeseek-all.xml": ["a", "b", "e", "f"], "nodeseek-trade.xml": ["c"]}
 
 
 @pytest.mark.parametrize(
@@ -951,7 +953,7 @@ def test_each_forum_has_its_own_part(forum_day, monkeypatch):
     server = [forum_post(f"{name} 测评", f"{name} 套餐", "vps", 2, None, "NodeSeek") for name in ("甲", "乙", "丙")]
     posts = [forum_post("Codex 又重置了", "Codex 重置", "ai-news"), forum_post("重置了", "Codex 重置", "ai-news", site="NodeSeek"),
              forum_post("甲家怎么样", "甲 套餐", "vps"), *server]
-    monkeypatch.setitem(forum.FORUMS, "NodeSeek", ("", 2, (), "Servers."))
+    monkeypatch.setitem(forum.FORUMS, "NodeSeek", (2, (), "Servers."))
     ai = ForumAI(posts)
     topics = asyncio.run(forum.sort_posts(ai, posts, say=lambda _: None))["topics"]
     assert {name: len([topic for topic in topics if topic["forum"] == name]) for name in forum.FORUMS} == {"Linux.do": 1, "NodeSeek": 2}
@@ -1104,7 +1106,7 @@ def test_requests_with_different_settings_do_not_mix():
 
 def test_what_is_shown_and_what_is_skipped_do_not_overlap():
     assert not forum.CATEGORIES.keys() & forum.SKIPPED.keys() and forum.APART < forum.SKIPPED.keys()
-    assert forum.HOSTING < forum.CATEGORIES.keys() and all(set(first) <= forum.CATEGORIES.keys() for _, _, first, _ in forum.FORUMS.values())
+    assert forum.HOSTING < forum.CATEGORIES.keys() and all(set(first) <= forum.CATEGORIES.keys() for _, first, _ in forum.FORUMS.values())
 
 
 @pytest.fixture
@@ -1160,6 +1162,231 @@ def test_a_day_without_an_issue_still_has_a_page(forum_site):
     assert board.main() == 0
     page = BeautifulSoup((forum_site / "index.html").read_text(encoding="utf-8"), "html.parser")
     assert page.title.get_text() == "Horizon 2026-12-29" and "日报没有生成" in page.select_one("#news").get_text() and page.select("#linuxdo article")
+
+
+# --- servers and lines -----------------------------------------------------------------------------
+
+import lines  # noqa: E402
+import machines  # noqa: E402
+
+REPORT_URL = "https://tcpquality.ibsgss.uk/r/lYenpSBXA"  # one more character makes it complete
+
+
+def report_page(small: list[tuple], large: list[tuple], at: str = "2026-12-31 21:23:01 CST（北京时间）") -> str:
+    """A report as the site makes it: for each province the line, delay, and loss of the three carriers, as text in a picture."""
+    def panel(name, rows):
+        cells = [f'<text x="40" y="{y}">省 {y}</text>' + "".join(
+            f'<text x="{x}" y="{y}" text-anchor="end">{text}</text>' for x, text in zip((210, 280, 330, 340, 480, 550, 600, 610, 750, 820, 870), row)) for y, row in enumerate(rows)]
+        return f'<section id="{name}" class="panel"><svg><text x="460" y="99" class="title">三网概览</text>{"".join(cells)}</svg></section>'
+    flat = lambda rows: [[*a, "/", *b, "/", *c] for a, b, c in rows]
+    return f"<html><p>报告时间：{at}</p>{panel('ipv4', flat(small))}{panel('large4', flat(large))}</html>"
+
+
+def test_a_report_tells_line_delay_and_loss_of_each_carrier():
+    good, bad = ("CN2GIA", "150ms", "0%"), ("failed", "failed", "failed")
+    small = [(good, ("10099->9929", "160 ms", "0%"), ("<title>CMIN2</title>CMIN2", "170ms", "0%")), (good, ("10099->4837", "164ms", "0%"), ("CMI", "190ms", "0%")),
+             (("CTGGIA", "152ms", "0%"), ("9929", "162ms", "0%"), ("CMIN2", "174ms", "0%")), (bad, bad, bad)]
+    large = [(good, ("9929", "160ms", "1%"), ("CMIN2", "170ms", "40%")), (good, ("9929", "160ms", "2%"), ("CMIN2", "170ms", "20%"))]
+    assert lines.read_report(report_page(small, large)) == {
+        "at": "2026-12-31 21:23", "电信": {"line": "CN2 GIA", "ms": 150, "loss": 0}, "联通": {"line": "9929/4837", "ms": 162, "loss": 2}, "移动": {"line": "CMIN2/CMI", "ms": 174, "loss": 30}}
+    assert lines.read_report(report_page([(bad, bad, bad)], [])) is None and lines.read_report("<html>报告时间：2026-12-31 21:23</html>") is None
+
+
+def test_report_addresses_end_where_the_text_goes_on():
+    other = "https://tcpquality.org/r/" + "0a" * 16
+    assert lines.REPORT.findall(f"报告链接：{REPORT_URL}A感谢 {other}晚高峰 https://tcpquality.ibsgss.uk/rank") == [REPORT_URL + "A", other]
+
+
+def test_reports_that_cannot_be_read_are_left_out(monkeypatch, capsys):
+    row = (("163", "150ms", "3%"),) * 3
+    pages = {"a": httpx.Response(200, text=report_page([row], [row])), "b": httpx.Response(404), "c": httpx.Response(200, text="<html></html>")}
+    client = httpx.AsyncClient
+    monkeypatch.setattr(lines.httpx, "AsyncClient", lambda **options: client(transport=httpx.MockTransport(lambda request: pages[request.url.path[-1]]), **options))
+    found = asyncio.run(lines.read_reports({"https://x.test/a", "https://x.test/b", "https://x.test/c"}))
+    assert list(found) == ["https://x.test/a"] and found["https://x.test/a"]["url"] == "https://x.test/a" and "x.test/b" in capsys.readouterr().out
+
+
+def report(at: str, line: str = "163", loss: int = 0, url: str = "u") -> dict:
+    return {"url": url, "at": at, "电信": {"line": line, "ms": 150, "loss": loss}}
+
+
+def test_several_reports_become_one_and_evenings_count():
+    assert [lines.evening(f"2026-12-31 {time}") for time in ("18:59", "19:00", "23:59", "00:59", "01:00")] == [False, True, True, True, False]
+    day, first, second, third = report("2026-12-31 12:00", "CMI"), report("2026-12-29 21:00", loss=4), report("2026-12-30 21:00", "9929", 40), report("2026-12-31 21:00", loss=8, url="new")
+    assert lines.together([day, first, second, third]) == {"url": "new", "at": "2026-12-31 21:00", "count": 3, "电信": {"line": "163", "ms": 150, "loss": 8}}
+    assert lines.together([day])["电信"]["line"] == "CMI" and lines.together([]) is None
+
+
+class ServerAI:
+    """Knows what each post is about: {title: (act, paid on top, servers)}. It finds the posts in `late` only when asked again."""
+    config = AIConfig(provider="openai", model="m", api_key_env="K")
+
+    def __init__(self, answers: dict, same: tuple = (), late: tuple = (), fail: tuple = ()):
+        self.answers, self.same, self.late, self.fail, self.told = answers, same, late, fail, {}
+
+    async def complete(self, system: str, user: str, **_) -> str:
+        step = next(name for name in ("READ", "HOSTS", "JOIN", "WRITE") if getattr(machines, name) == system)
+        again = step in self.told
+        self.told.setdefault(step, []).append(user)
+        if step in self.fail:
+            return "sorry"
+        numbered = re.findall(r"^(\d+)\. (.*?) \|", user, re.M)
+        if step == "READ":
+            shown = [(int(n), title) for n, title in re.findall(r"^## (\d+)\nSection: .*\nTitle: (.*)$", user, re.M) if title in self.answers and (again or title not in self.late)]
+            posts = [(n, *self.answers[title]) for n, title in shown]
+            answer = {"posts": [{"id": n, "act": act, "extra": extra, "machines": [dict(zip(("host", "plan", "place"), one)) for one in found]} for n, act, extra, found in posts] + [{"id": 999, "machines": [{"host": "x"}]}]}
+        elif step == "HOSTS":
+            numbers = {name: int(n) for n, name in numbered}
+            answer = {"topics": [{"name": pair[0], "parts": [numbers[name] for name in pair] + [999]} for pair in self.same]}
+        elif step == "JOIN":  # a machine for each first word, and one for what names only the host
+            words = sorted({name.split(".")[0] for _, name in numbered})
+            answer = {"machines": [{"name": word, "general": word == "(only the host)", "parts": [int(n) for n, name in numbered if name.split(".")[0] == word] + [999]} for word in words]}
+        else:
+            answer = {"price": "$11.9/月", "text": "一核。", "line": "三网优化"}
+        return json.dumps(answer, ensure_ascii=False)
+
+
+@pytest.fixture
+def watched(monkeypatch):
+    """Runs machines.py on posts given as {title: (author, act, paid on top, servers, text)}."""
+    async def no_wait(_):
+        return None
+
+    async def read_reports(urls):
+        return {url: known[url] for url in urls if url in known}
+
+    known, now = {}, datetime.now(machines.SHANGHAI)
+    monkeypatch.setattr(forum.asyncio, "sleep", no_wait)
+    monkeypatch.setattr(lines, "read_reports", read_reports)
+
+    def run(posts: dict, before: list[dict] = (), reports: dict | None = None, **options):
+        known.update({url: report(f"{now - timedelta(days=days):%Y-%m-%d} 21:00", line, loss, url) for url, (days, line, loss) in (reports or {}).items()})
+        found = [{"section": "trade" if act in ("want", "sell") else "review", "author": author, "title": title, "url": f"https://www.nodeseek.com/{title}",
+                  "time": "2026-12-31T02:00:00+00:00", "text": "".join(text)} for title, (author, act, _, _, *text) in posts.items()]
+        ai = ServerAI({title: (act, extra, servers) for title, (_, act, extra, servers, *_) in posts.items()}, **options)
+        return asyncio.run(machines.watch(ai, found, list(before), say=lambda _: None)), ai
+    return run
+
+
+PRO, EB, HOST = [("DMIT", "Pro.TINY", "洛杉矶")], [("DMIT", "EB.WEE", "洛杉矶")], [("DMIT", "", "")]
+
+
+def dmit(**more) -> dict:
+    """Three people are interested in the one machine, and four in the other."""
+    return {"出 Pro": ("丁", "sell", 0, PRO), "收 DMIT Pro": ("甲", "want", 300, PRO), "再收 DMIT Pro": ("甲", "want", 200, PRO), "DMIT 怎么样": ("乙", "ask", 0, [("DMIT", "Pro.MINI", "洛杉矶")]),
+            "DMIT Pro 实测": ("丙", "test", 0, PRO), **{f"收 EB {who}": (who, "want", 0, EB) for who in "甲乙丙戊"}, "DMIT 又被打了": ("己", "news", 0, HOST), **more}
+
+
+def test_machines_rank_by_how_many_different_people_are_interested(watched):
+    day, ai = watched(dmit(**{"收别家": ("甲", "want", 0, [("别家", "A", "")]), "别家如何": ("乙", "ask", 0, [("别家", "A", "")])}))
+    numbers = [(one["host"], one["name"], one["people"], one["want"], one["sell"], one["tests"], one["extra"]) for one in day["machines"]]
+    assert numbers == [("DMIT", "EB", 4, 4, 0, 0, []), ("DMIT", "Pro", 3, 1, 1, 1, [200, 200])]  # the seller is not interested; two people are too few
+    assert [post["title"] for post in day["machines"][1]["posts"]] == ["DMIT Pro 实测", "DMIT 怎么样", "收 DMIT Pro", "再收 DMIT Pro", "出 Pro"]
+    assert day["hosts"] == {"DMIT": 5, "别家": 2} and (day["seen"], day["trades"]) == (12, 8)
+    assert not any(name in json.dumps(day, ensure_ascii=False).replace("收 EB 甲", "") for name in ("甲", "author"))  # nobody is named
+    assert "offers 300 yuan extra" in ai.told["WRITE"][1] and "# Measured\n\n(none)" in ai.told["WRITE"][1]
+
+
+def test_different_spellings_are_one_host(watched):
+    posts = {f"{host} {who}": (who, "ask", 0, [(host, "A", "")]) for host, who in (("Nextify", "甲"), ("NextifyNow", "乙"), ("nextify", "丙"), ("datawave", "甲"), ("datewave", "乙"), ("V.PS", "甲"), ("VPS.Town", "乙"))}
+    day, _ = watched(posts, same=(("datawave", "datewave"),))
+    assert day["hosts"] == {"Nextify": 3, "datawave": 2, "V.PS": 1, "VPS.Town": 1}
+    assert [(one["host"], one["name"], one["people"]) for one in day["machines"]] == [("Nextify", "A", 3)]
+
+
+def test_posts_that_name_a_known_host_are_read_again(watched):
+    posts = dmit(**{"DMIT Pro 漏掉的": ("庚", "test", 0, PRO)}) | {"今天吃什么": ("辛", "talk", 0, [])}
+    day, ai = watched(posts, late=("DMIT Pro 漏掉的",))
+    assert {one["name"]: one["people"] for one in day["machines"]} == {"EB": 4, "Pro": 4} and len(ai.told["READ"]) == 2
+    assert "漏掉的" in ai.told["READ"][1] and "今天吃什么" not in ai.told["READ"][1]
+
+
+def test_tests_of_the_last_days_count_but_not_older_ones(watched):
+    url = lambda end: f"{REPORT_URL}{end}"
+    posts = dmit(**{"测 Pro": ("丙", "test", 0, PRO, url("a")), "测两台": ("丙", "test", 0, PRO + EB, url("b")), "旧的 EB": ("丙", "test", 0, EB, url("c"))})
+    before = [{"machines": [{"host": "DMIT", "name": "EB", "who": [machines.who("甲"), machines.who("壬")]}], "tests": [{"machine": "DMIT EB", "people": 9} | report("2026-12-30 21:00", "9929", 7)]},
+              {"machines": [], "tests": [{"machine": "DMIT EB", "people": 9} | report("2026-12-29 21:00", "4837", 9), {"machine": "别家 A", "people": 1} | report("2026-12-29 21:00", "163", 20)]}]
+    day, ai = watched(posts, before, {url("a"): (0, "163/CN2 GT", 30), url("b"): (0, "CMI", 99), url("c"): (30, "CMI", 99)})
+    eb, pro = day["machines"]
+    assert pro["lines"]["电信"] == {"line": "163/CN2 GT", "ms": 150, "loss": 30} and eb["lines"]["电信"]["line"] == "9929"  # from yesterday
+    assert (eb["people"], eb["week"], pro["week"]) == (4, 5, 3)
+    assert [(row["line"], [(test["machine"], test["loss"]) for test in row["tests"]]) for row in day["lines"]["电信"]] == [("9929", [("DMIT EB", 7)]), ("163", [("DMIT Pro", 30), ("别家 A", 20)])]
+    assert [test["machine"] for test in day["tests"]] == ["DMIT Pro"]  # what today adds
+    assert "电信: 163/CN2 GT, 150 ms, 30% loss" in "".join(ai.told["WRITE"]) and "# Known names\n\nEB\n" in ai.told["JOIN"][0]
+
+
+@pytest.mark.parametrize(("step", "names"), [("HOSTS", ["EB", "Pro"]), ("JOIN", ["洛杉矶 EB.WEE", "洛杉矶 Pro.TINY"]), ("WRITE", ["EB", "Pro"])])
+def test_a_failed_step_does_not_lose_the_machines(watched, step, names):
+    posts = dmit(**{"收 Pro 二": ("乙", "want", 0, PRO), "收别家": ("甲", "want", 0, [("别家", "A", "")])})
+    day, _ = watched(posts, fail=(step,))
+    assert [one["name"] for one in day["machines"]] == names and {one["text"] for one in day["machines"]} == {"" if step == "WRITE" else "一核。"}
+
+
+def test_without_the_ai_there_are_no_machines(watched):
+    with pytest.raises(SystemExit, match="could not read"):
+        watched(dmit(), fail=("READ",))
+    with pytest.raises(SystemExit, match="nothing was found"):
+        watched({"收 Pro": ("甲", "want", 0, PRO)})
+
+
+def test_only_days_of_the_last_week_are_remembered(tmp_path, monkeypatch):
+    monkeypatch.setattr(machines, "OUT", tmp_path)
+    for day in ("2026-12-25", "2026-12-26", "2026-12-31", "2027-01-01"):
+        (tmp_path / f"{day}.json").write_text(json.dumps(day), encoding="utf-8")
+    assert machines.days_before("2027-01-01") == ["2026-12-31", "2026-12-26"]
+
+
+@pytest.fixture
+def server_site(forum_site):
+    """A day with two machines, one of them measured, and a forum entry on each."""
+    path = Path("data/forum/2026-12-29.json")
+    day = json.loads(path.read_text(encoding="utf-8"))
+    for topic, category in zip(day["topics"], ("vps", "server", "vps")):
+        topic |= {"forum": "NodeSeek", "category": category}
+    path.write_text(json.dumps(day), encoding="utf-8")
+    url = {post["id"]: post["url"] for post in day["posts"]}
+    told = [url[topic["posts"][0]] for topic in day["topics"][:2]]
+    post = lambda n, act="test": {"title": f"帖子 <b>{n}", "url": told[n] if n < 2 else f'https://www.nodeseek.com/{n}"x', "time": "", "act": act}
+    machine = {"host": "DMIT", "name": "洛杉矶 <i>", "who": [], "people": 12, "week": 20, "want": 3, "sell": 2, "tests": 1, "extra": [100, 4500], "price": "$11.9/月", "text": "一核 <script>。", "line": "",
+               "lines": {"url": "https://tcpquality.ibsgss.uk/r/a", "at": "2026-12-28 21:23", "count": 3, "电信": {"line": "163/CN2 GT", "ms": 165, "loss": 48}, "移动": {"line": "CMIN2", "ms": 83, "loss": 5}}, "posts": [post(n) for n in range(12)]}
+    other = machine | {"host": "小店", "name": "香港", "people": 4, "week": 4, "want": 0, "sell": 0, "extra": [], "price": "", "text": "", "line": "三网 <b>", "lines": None, "posts": [post(20, "offer")]}
+    test = lambda name, loss: {"machine": name, "loss": loss, "url": f"https://tcpquality.ibsgss.uk/r/{name}"}
+    data = {"made": "", "seen": 30, "trades": 7, "machines": [machine, other], "tests": [], "topics": {"163": 2, "CN2 GIA": 21, "家宽": 89, "三网优化": 35}, "hosts": {"DMIT": 111, "小店": 4},
+            "lines": {"电信": [{"line": "163", "tests": [test("甲", 48), test("乙", 2), test("丙", 3)]}, {"line": "CN2 GIA", "tests": [test("丁", 0)]}, {"line": "4837", "tests": [test("戊", 0)]}], "联通": [], "移动": []}}
+    Path("data/machines").mkdir()
+    Path("data/machines/2026-12-29.json").write_text(json.dumps(data), encoding="utf-8")
+    return forum_site
+
+
+def test_nodeseek_begins_with_the_machines_and_explains_the_lines(server_site):
+    assert board.main() == 0
+    page = BeautifulSoup((server_site / "index.html").read_text(encoding="utf-8"), "html.parser")
+    part = page.select_one("#nodeseek")
+    text = lambda some: [one.get_text() for one in some]
+    assert text(part.select(":scope > h3")) == ["大家在盯的机器", "该选哪条线", "商家消息"] and not part.find("script")
+    first, second = part.select("article")[:2]
+    assert first.h4.get_text() == "DMIT 洛杉矶 <i> $11.9/月12 人" and first.h4.a["href"].startswith("https://linux.do/") and "一核 <script>。" in first.get_text()
+    assert text(first.select(".lines div")) == ["电信163/CN2 GT165 ms丢 48%", "移动CMIN283 ms丢 5%"] and text(first.select(".lines b, .lines .doubt")) == ["48%", "CMIN2"]
+    assert text(first.select("summary > *")) == ["3 人想收，加价 ¥100 到 4500", "2 人在出", "7 天里 20 人关注", "12月28日晚上实测，3 份报告取中间值", "12 个帖子"]
+    assert len(first.select(".more li")) == 11 and "还有 2 个帖子" in first.get_text() and [a["href"] for a in first.select(".ways a")] == ["https://tcpquality.ibsgss.uk/r/a", "https://vpsrestock.com/dmit/"]
+    assert text(second.select(".lines dd")) == ["三网 <b>", "还没看到实测"] and not second.select(".ways") and text(second.select("summary > *")) == ["1 个帖子"]
+    telecom = next(one for one in part.select("article") if one.h4 and one.h4.get_text() == "电信宽带")
+    assert [text(row.select("th, td")) for row in telecom.select("tr")] == [["线路", "测过", "一般丢包", "最差一台"], ["CN2 GIA", "1 台", "0%", "0%"], ["163", "3 台", "3%", "48%"]]  # a line of Unicom's, seen once, is only in the list
+    assert text(telecom.select("summary span")) == ["21 人提到 CN2 GIA", "2 人提到 163"] and "戊" in telecom.select_one(".more").get_text()
+    assert "5 台机器" in part.get_text() and "89 人提到家宽" in part.get_text()
+    # The plan that has its place among the machines is not told again; what happened at the host is.
+    assert text(part.select("article > h3")) == ["Codex 重置的消息", "微信云备份的消息"]
+    assert page.select_one('.jump a[href="#nodeseek"] small').get_text() == "4" and "从 40 条新闻、17 个帖子里选出 6 条" in page.footer.get_text()
+
+
+def test_machines_and_forum_do_without_each_other(server_site, capsys):
+    read = lambda: BeautifulSoup((server_site / "index.html").read_text(encoding="utf-8"), "html.parser").select_one("#nodeseek")
+    Path("data/forum/2026-12-29.json").rename("kept")
+    assert board.main() == 0 and [h3.get_text() for h3 in read().select(":scope > h3")] == ["大家在盯的机器", "该选哪条线"]
+    Path("kept").rename("data/forum/2026-12-29.json")
+    Path("data/machines/2026-12-29.json").write_text("{}", encoding="utf-8")
+    assert board.main() == 1 and "data/machines/2026-12-29.json: KeyError" in capsys.readouterr().err
+    assert not read().select(":scope > h3") and len(read().select("article > h3")) == 3
 
 
 # --- GitHub projects -----------------------------------------------------------------------------

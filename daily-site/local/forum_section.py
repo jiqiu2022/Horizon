@@ -21,14 +21,14 @@ def entry_html(entry: dict, posts: list[dict]) -> str:
                    [CATEGORIES[entry["category"]][0], replies(main)], f"<ul>{listed}</ul>" if others else "", f"另外 {len(others)} 个相关帖子")
 
 
-def sections(day: dict) -> list[dict]:
-    """One per forum that has something today."""
+def sections(day: dict, shown: set[str] = frozenset()) -> list[dict]:
+    """One per forum that has something today, without the server plans whose posts are `shown` on the page already."""
     posts, found = {post["id"]: post for post in day["posts"]}, []
-    for forum, (_, _, first, _) in FORUMS.items():
-        entries = [entry for entry in day["topics"] if entry["forum"] == forum]
+    for forum, (_, first, _) in FORUMS.items():
+        entries = [entry for entry in day["topics"] if entry["forum"] == forum and not (entry["category"] == "vps" and posts[entry["posts"][0]]["url"] in shown)]
         order = list(dict.fromkeys((*first, *CATEGORIES)))
         entries.sort(key=lambda entry: order.index(entry["category"]))
         if entries:
-            shown = [entry_html(entry, [posts[i] for i in entry["posts"]]) for entry in entries]
-            found.append({"id": forum.lower().replace(".", ""), "name": forum, "articles": shown})
+            articles = [entry_html(entry, [posts[i] for i in entry["posts"]]) for entry in entries]
+            found.append({"id": forum.lower().replace(".", ""), "name": forum, "articles": articles})
     return found

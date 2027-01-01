@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 import forum_section  # next to this file, like the others
+import machines_section
 import news_section
 import projects_section
 import wechat_section
@@ -44,14 +45,15 @@ def sources() -> dict[str, dict[str, Path]]:
     days: dict[str, dict[str, Path]] = {}
     for path in sorted(Path("data/summaries").glob("horizon-*.md"), key=lambda p: (news_section.language(p) == "zh", p.stat().st_mtime)):
         days.setdefault(f"{news_section.made_at(path):%Y-%m-%d}", {})["news"] = path
-    for kind in ("forum", "projects", "wechat"):
+    for kind in ("forum", "machines", "projects", "wechat"):
         for path in Path("data", kind).glob(f"{DATE}.json"):
             days.setdefault(path.stem, {})[kind] = path
     return days
 
 
 def section_html(section: dict) -> str:
-    articles = "".join(section["articles"]) or f'<p>{section["empty"]}</p>'
+    groups = [f"<h3>{name}</h3>{f'<p>{intro}</p>' if intro else ''}{''.join(some)}" for name, intro, some in section.get("groups", ())]
+    articles = "".join(groups or section["articles"]) or f'<p>{section["empty"]}</p>'
     return f'<section id="{section["id"]}"><h2>{section["name"]}</h2>{articles}</section>'
 
 
@@ -76,7 +78,7 @@ def total(parts: dict[str, int], chosen: int) -> str:
 
 def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple[str, list[str]]:
     """The page of a day, and what went wrong."""
-    sections, seen, problems = {}, {}, []
+    sections, seen, problems, watched = {}, {}, [], set()
 
     def add(kind, what, make):
         if kind not in found:
@@ -87,15 +89,25 @@ def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple
             problems.append(f"{found[kind]}: {type(exc).__name__}: {exc}")
             return
         sections.update({section["id"]: section for section in made})
-        seen[what] = count
+        seen[what] = seen.get(what, 0) + count
 
     def news(path):
         section, count = news_section.section(path, out)
         return [section], count
 
+    def machines(path):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        groups = machines_section.groups(data)
+        watched.update(post["url"] for machine in data["machines"] for post in machine["posts"])
+        return [{"id": "nodeseek", "name": "NodeSeek", "articles": groups[0][2], "groups": groups}], data["trades"]
+
     def forums(path):
         data = json.loads(path.read_text(encoding="utf-8"))
-        return forum_section.sections(data), len(data["posts"])
+        made = forum_section.sections(data, watched)
+        for section in made:
+            if first := sections.get(section["id"]):  # NodeSeek begins with the machines
+                section |= {"articles": first["articles"] + section["articles"], "groups": [*first["groups"], ("商家消息", "", section["articles"])]}
+        return made, len(data["posts"])
 
     def projects(path):
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -106,6 +118,7 @@ def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple
         return [wechat_section.section(data)], data["seen"]
 
     add("news", "条新闻", news)
+    add("machines", "个帖子", machines)
     add("forum", "个帖子", forums)
     add("projects", "个项目", projects)
     add("wechat", "篇公众号文章", articles)
