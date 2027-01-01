@@ -1386,6 +1386,14 @@ def test_nodeseek_begins_with_the_machines_and_explains_the_lines(server_site):
     assert page.select_one('.jump a[href="#nodeseek"] small').get_text() == "4" and "从 40 条新闻、17 个帖子里选出 6 条" in page.footer.get_text()
 
 
+@pytest.mark.parametrize(("category", "shown", "kept"), [("vps", "bc", False), ("vps", "c", True), ("vps", "", True), ("server", "abc", True)])
+def test_a_plan_is_not_told_twice_when_most_of_its_posts_are_above(category, shown, kept):
+    """Its first post alone does not tell: that may be somebody who only mentions the plan."""
+    day = {"posts": [{"id": n, "url": url, "title": url, "replies": None} for n, url in enumerate("abc")],
+           "topics": [{"forum": "NodeSeek", "category": category, "title": "新套餐", "summary": "", "posts": [0, 1, 2]}]}
+    assert bool(forum_section.sections(day, set(shown))) is kept
+
+
 def test_machines_and_forum_do_without_each_other(server_site, capsys):
     read = lambda: BeautifulSoup((server_site / "index.html").read_text(encoding="utf-8"), "html.parser").select_one("#nodeseek")
     Path("data/forum/2026-12-29.json").rename("kept")

@@ -22,10 +22,11 @@ def entry_html(entry: dict, posts: list[dict]) -> str:
 
 
 def sections(day: dict, shown: set[str] = frozenset()) -> list[dict]:
-    """One per forum that has something today, without the server plans whose posts are `shown` on the page already."""
+    """One per forum that has something today, without the server plans of which most posts are `shown` on the page already."""
     posts, found = {post["id"]: post for post in day["posts"]}, []
+    repeated = lambda entry: entry["category"] == "vps" and 2 * sum(posts[i]["url"] in shown for i in entry["posts"]) >= len(entry["posts"])
     for forum, (_, first, _) in FORUMS.items():
-        entries = [entry for entry in day["topics"] if entry["forum"] == forum and not (entry["category"] == "vps" and posts[entry["posts"][0]]["url"] in shown)]
+        entries = [entry for entry in day["topics"] if entry["forum"] == forum and not repeated(entry)]
         order = list(dict.fromkeys((*first, *CATEGORIES)))
         entries.sort(key=lambda entry: order.index(entry["category"]))
         if entries:
