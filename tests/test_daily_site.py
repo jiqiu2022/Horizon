@@ -1706,6 +1706,11 @@ def test_doonsec_gives_an_intro_and_shanghai_time():
     assert {one["date"], *map(wechat_feeds.when, same)} == {datetime(2026, 12, 29, 9, 59, tzinfo=timezone.utc)}
 
 
+def test_spaces_that_lost_their_backslash_are_removed():
+    assert wechat_feeds.words("还敲xa0rebootxa0毫无作用，QEMU 的xa0CVE-2026-137688xa0漏洞") == "还敲 reboot 毫无作用，QEMU 的 CVE-2026-137688 漏洞"
+    assert wechat_feeds.words("地址 0xa0 和 0xa0ff，xa0b1 不动") == "地址 0xa0 和 0xa0ff，xa0b1 不动"
+
+
 def test_an_account_appears_under_its_present_name():
     page = wechat_feed("t", "Tue, 29 Dec 2026 17:59:00 +0800", "正文").replace(b"<channel>", "<channel><title>看雪学苑</title>".encode())
     assert [one["account"] for one in wechat_feeds.read(("看雪学院", "u"), get=lambda _: page)[1]] == ["看雪学苑"]
