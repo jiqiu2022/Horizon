@@ -58,8 +58,10 @@ def plain(markup: str) -> str:
 
 
 def words(text: str | None) -> str:
-    """A line of text. Doonsec's feeds have remains of WeChat's own code in it, such as \\\\x26quot; for a quotation mark."""
+    """A line of text. Doonsec's feeds have remains of WeChat's own code in it, such as \\\\x26quot; for a quotation mark,
+    or only xa0 for a space."""
     text = re.sub(r"\\+x([0-9a-fA-F]{2})", lambda code: chr(int(code[1], 16)), text or "")
+    text = re.sub(r"(?<!0)xa0(?![0-9a-f])", " ", text)
     text = re.sub(r"\\+u200[b-f]|[\u200b-\u200f\ufeff]", "", unescape(unescape(text)))
     return " ".join(re.sub(r"<[^>]+>|\\+(?=[\"'n])", " ", text).split())
 

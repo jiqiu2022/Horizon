@@ -1,12 +1,14 @@
 """Put everything of a day on one page to scroll through: the news, both forums, open-source projects, and WeChat articles.
 
-Each section is a grid of articles that fills the width of the screen.
+Each section has its articles by type: the name of the type at the side, and beside it a grid of articles that fills the
+width of the screen. A new type begins in a new row.
 
 Usage: board.py                make the page of the newest day, which is also index.html
        board.py 2026-12-29     make the page of that day again
        board.py all            make all pages again, after a change to the design
-Runs inside the Horizon container after horizon_go.py, forum.py, projects.py, and wechat.py, and uses what they saved: a
-section whose data is missing says so. The style is in board.css, which becomes part of the page. The page needs no script.
+Runs inside the Horizon container after horizon_go.py, forum.py, projects.py, wechat.py, and kinds.py, and uses what they
+saved: a section whose data is missing says so. The style is in board.css, which becomes part of the page. The page needs
+no script.
 """
 import base64
 import json
@@ -51,10 +53,20 @@ def sources() -> dict[str, dict[str, Path]]:
     return days
 
 
+def kinds(day: str, section: str) -> dict[str, str]:
+    """The type of each title in a section, or nothing when kinds.py has not sorted it."""
+    path = Path("data/kinds") / f"{day}.json"
+    return json.loads(path.read_text(encoding="utf-8")).get(section, {}) if path.is_file() else {}
+
+
+def group_html(name: str, intro: str, articles: list[str]) -> str:
+    heading = f"<h3>{name}</h3>" if name else ""
+    return f'<div class="type"><div>{heading}{intro}</div><div>{"".join(articles)}</div></div>'
+
+
 def section_html(section: dict) -> str:
-    groups = [f"<h3>{name}</h3>{f'<p>{intro}</p>' if intro else ''}{''.join(some)}" for name, intro, some in section.get("groups", ())]
-    articles = "".join(groups or section["articles"]) or f'<p>{section["empty"]}</p>'
-    return f'<section id="{section["id"]}"><h2>{section["name"]}</h2>{articles}</section>'
+    groups = "".join(group_html(*group) for group in section["groups"]) or f'<p>{section["empty"]}</p>'
+    return f'<section id="{section["id"]}"><h2>{section["name"]}</h2>{groups}</section>'
 
 
 def days_html(day: str, days: list[str]) -> str:
@@ -92,21 +104,21 @@ def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple
         seen[what] = seen.get(what, 0) + count
 
     def news(path):
-        section, count = news_section.section(path, out)
+        section, count = news_section.section(path, out, kinds(day, "news"))
         return [section], count
 
     def machines(path):
         data = json.loads(path.read_text(encoding="utf-8"))
         groups = machines_section.groups(data)
         watched.update(post["url"] for machine in data["machines"] for post in machine["posts"])
-        return [{"id": "nodeseek", "name": "NodeSeek", "articles": groups[0][2], "groups": groups}], data["trades"]
+        return [{"id": "nodeseek", "name": "NodeSeek", "count": len(groups[0][2]), "groups": groups}], data["trades"]
 
     def forums(path):
         data = json.loads(path.read_text(encoding="utf-8"))
         made = forum_section.sections(data, watched)
         for section in made:
             if first := sections.get(section["id"]):  # NodeSeek begins with the machines
-                section |= {"articles": first["articles"] + section["articles"], "groups": [*first["groups"], ("商家消息", "", section["articles"])]}
+                section |= {"count": first["count"] + section["count"], "groups": first["groups"] + section["groups"]}
         return made, len(data["posts"])
 
     def projects(path):
@@ -115,18 +127,18 @@ def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple
 
     def articles(path):
         data = json.loads(path.read_text(encoding="utf-8"))
-        return [wechat_section.section(data)], data["seen"]
+        return [wechat_section.section(data, kinds(day, "wechat"))], data["seen"]
 
     add("news", "条新闻", news)
     add("machines", "个帖子", machines)
     add("forum", "个帖子", forums)
     add("projects", "个项目", projects)
     add("wechat", "篇公众号文章", articles)
-    shown = [sections.get(key) or {"id": key, "name": name, "articles": [], "empty": why} for key, (name, why) in MISSING.items()]
+    shown = [sections.get(key) or {"id": key, "name": name, "count": 0, "groups": [], "empty": why} for key, (name, why) in MISSING.items()]
     date = datetime.strptime(day, "%Y-%m-%d")
     font = base64.b64encode((HERE / "fonts/archivo.woff2").read_bytes()).decode()
     style = (HERE / "board.css").read_text(encoding="utf-8").strip().replace("FONT", f"data:font/woff2;base64,{font}")
-    jump = "".join(f'<a href="#{one["id"]}">{one["name"]}<small>{len(one["articles"]) or ""}</small></a>' for one in shown)
+    jump = "".join(f'<a href="#{one["id"]}">{one["name"]}<small>{one["count"] or ""}</small></a>' for one in shown)
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -143,7 +155,7 @@ def build(day: str, found: dict[str, Path], days: list[str], out: Path) -> tuple
 <nav class="jump" aria-label="栏目">{jump}</nav>
 {days_html(day, days)}</header>
 <main>{NO_EMAIL[0]}{"".join(section_html(one) for one in shown)}{NO_EMAIL[1]}
-<footer><p>{total(seen, sum(len(one["articles"]) for one in shown))}</p>{ABOUT}</footer></main>
+<footer><p>{total(seen, sum(one["count"] for one in shown))}</p>{ABOUT}</footer></main>
 </body>
 </html>
 """, problems

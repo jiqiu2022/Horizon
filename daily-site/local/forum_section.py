@@ -2,7 +2,7 @@
 import html
 
 from forum import CATEGORIES, FORUMS  # next to this file, like the others
-from parts import article, link
+from parts import article, by_type, link
 
 SHOWN = 10  # posts listed per entry; the rest say the same
 
@@ -18,7 +18,7 @@ def entry_html(entry: dict, posts: list[dict]) -> str:
     if len(others) > SHOWN:
         listed += f"<li>还有 {len(others) - SHOWN} 个说的是同一件事</li>"
     return article(link(main["url"], entry["title"]), f'<div class="lead"><p>{html.escape(entry["summary"])}</p></div>' if entry["summary"] else "",
-                   [CATEGORIES[entry["category"]][0], replies(main)], f"<ul>{listed}</ul>" if others else "", f"另外 {len(others)} 个相关帖子")
+                   [replies(main)], f"<ul>{listed}</ul>" if others else "", f"另外 {len(others)} 个相关帖子")
 
 
 def sections(day: dict, shown: set[str] = frozenset()) -> list[dict]:
@@ -30,6 +30,6 @@ def sections(day: dict, shown: set[str] = frozenset()) -> list[dict]:
         order = list(dict.fromkeys((*first, *CATEGORIES)))
         entries.sort(key=lambda entry: order.index(entry["category"]))
         if entries:
-            articles = [entry_html(entry, [posts[i] for i in entry["posts"]]) for entry in entries]
-            found.append({"id": forum.lower().replace(".", ""), "name": forum, "articles": articles})
+            articles = [(CATEGORIES[entry["category"]][0], entry_html(entry, [posts[i] for i in entry["posts"]])) for entry in entries]
+            found.append(by_type(forum.lower().replace(".", ""), forum, articles))
     return found

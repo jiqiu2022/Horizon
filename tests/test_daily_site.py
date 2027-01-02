@@ -101,6 +101,11 @@ def briefing(folder: Path, name: str, when: datetime, text: str = BRIEFING) -> P
     return path
 
 
+def types_of(page: BeautifulSoup, section: str) -> list[list[str]]:
+    """Each type of a section with its titles."""
+    return [[block.h3.get_text() if block.h3 else "", *(title.get_text() for title in block.select("article > h4"))] for block in page.select(f"#{section} > .type")]
+
+
 def page_of(source: Path, out: Path) -> BeautifulSoup:
     """The page of a day that has only a daily issue."""
     day = f"{news_section.made_at(source):%Y-%m-%d}"
@@ -116,8 +121,8 @@ def test_page_keeps_stories_and_drops_unsafe_markup(tmp_path):
 
     assert soup.title.get_text() == "Horizon 2026-12-29" and soup.h1.get_text() == "12月29日星期二"  # the reader's date, not UTC
     first, second = soup.select("#news article")
-    assert [h3.get_text() for h3 in soup.select("#news h3")] == ["第一条 标题", "第二条"]
-    assert first.h3.a["href"] == "https://example.com/a?x=1&y=2" and first.time.get_text() == "12月29日 07:30"
+    assert types_of(soup, "news") == [["科技新闻", "第一条 标题"], ["论坛精选", "第二条"]]
+    assert first.h4.a["href"] == "https://example.com/a?x=1&y=2" and first.time.get_text() == "12月29日 07:30"
     assert first.summary.get_text().endswith("评分 9展开全文") and "一段背景" in first.select_one(".more").get_text()
     assert second.details is None and "评分 5.5" in second.select_one(".facts").get_text()  # nothing to unfold
     assert not soup.find("script") and "alert(1)" not in page
@@ -125,10 +130,15 @@ def test_page_keeps_stories_and_drops_unsafe_markup(tmp_path):
     assert soup.footer.find("a", href=board.REPO)
 
 
-def test_the_highest_scores_come_first_whatever_the_group(tmp_path):
-    text = BRIEFING.replace("9.0/10", "6.0/10").replace("5.5/10", "7.5/10") + "\n### [第三条](https://example.com/c) ⭐️ ?/10\n\n没有评分。\n"
+@pytest.mark.parametrize(("kinds", "expected"), [
+    ({}, [["科技新闻", "第一条 标题"], ["论坛 <b>精选", "第四条", "第二条", "第三条"]]),  # the parts of the briefing
+    ({"第三条": "AI 动态", "第二条": "AI 动态", "第一条 <b>标题</b>": "安全"}, [["AI 动态", "第二条", "第三条"], ["安全", "第一条 标题"], ["其他", "第四条"]]),
+])
+def test_in_each_type_the_highest_scores_come_first(tmp_path, kinds, expected):
+    text = BRIEFING.replace("论坛精选", "论坛 <b>精选") + "".join(f"\n### [{title}](https://example.com/c) ⭐️ {score}/10\n\n摘要。\n" for title, score in (("第三条", "?"), ("第四条", "7.5")))
     source = briefing(tmp_path, "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 5, tzinfo=timezone.utc), text)
-    assert [h3.get_text() for h3 in page_of(source, tmp_path).select("#news h3")] == ["第二条", "第一条 标题", "第三条"]
+    section, _ = news_section.section(source, tmp_path, kinds)
+    assert section["count"] == 4 and types_of(BeautifulSoup(board.section_html(section), "html.parser"), "news") == expected
 
 
 def test_the_page_brings_its_font_and_allows_no_script(tmp_path):
@@ -631,7 +641,7 @@ def test_page_shows_the_label_next_to_the_source(tmp_path):
     source = briefing(tmp_path, "horizon-2026-12-28-zh.md", datetime(2026, 12, 28, 23, 5, tzinfo=timezone.utc), text)
     first, second = page_of(source, tmp_path).select("#news article")
     assert first.select_one("summary i.backed").get_text() == "多方印证" and first.get_text().count("多方印证") == 1
-    assert [h4.get_text() for h4 in first.select("h4")] == ["背景", "可信度"] and "各自给出了依据" in first.get_text()
+    assert [h5.get_text() for h5 in first.select("h5")] == ["背景", "可信度"] and "各自给出了依据" in first.get_text()
     assert second.i is None and "某个没见过的标签" in second.get_text()
 
 
@@ -1129,9 +1139,9 @@ def test_page_shows_only_what_was_chosen_from_the_forums(forum_site):
     assert text == (forum_site / "2026-12-29.html").read_text(encoding="utf-8")
     assert "从 40 条新闻、10 个帖子里选出 5 条" in page.footer.get_text() and "降薪" not in text
     assert len(page.select("#linuxdo article")) == 3
-    first = next(one for one in page.select("#linuxdo article") if one.h3.get_text() == "Codex 重置的消息")
-    assert first.h3.a["href"].endswith("Codex 又重置了")
-    assert first.summary.get_text() == "AI 动态40 回复另外 1 个相关帖子" and [a.get_text() for a in first.select(".more a")] == ["明天还重置吗"]
+    first = next(one for one in page.select("#linuxdo article") if one.h4.get_text() == "Codex 重置的消息")
+    assert first.h4.a["href"].endswith("Codex 又重置了")
+    assert first.summary.get_text() == "40 回复另外 1 个相关帖子" and [a.get_text() for a in first.select(".more a")] == ["明天还重置吗"]
     assert not page.find("script") and not page.find(onclick=True)
     assert "没有论坛汇总" in page.select_one("#nodeseek").get_text() and "没有挑选项目" in page.select_one("#projects").get_text()
     assert "没有挑选公众号文章" in page.select_one("#wechat").get_text()
@@ -1141,11 +1151,11 @@ def test_each_forum_has_its_section(forum_site):
     path = Path("data/forum/2026-12-29.json")
     day = json.loads(path.read_text(encoding="utf-8"))
     for topic, (part, category) in zip(day["topics"], [("NodeSeek", "security"), ("Linux.do", "security"), ("NodeSeek", "vps")]):
-        topic |= {"forum": part, "category": category}
+        topic |= {"forum": part, "category": category, "title": category}
     path.write_text(json.dumps(day), encoding="utf-8")
     board.main()
     page = BeautifulSoup((forum_site / "index.html").read_text(encoding="utf-8"), "html.parser")
-    assert [[part.h2.get_text(), *(line.span.get_text() for line in part.select("summary, .facts"))] for part in page.select("#linuxdo, #nodeseek")] == [["Linux.do", "安全"], ["NodeSeek", "线路与机器", "安全"]]
+    assert types_of(page, "linuxdo") == [["安全", "security"]] and types_of(page, "nodeseek") == [["线路与机器", "vps"], ["安全", "security"]]
     ids = [tag["id"] for tag in page.find_all(id=True)]
     assert len(ids) == len(set(ids)) and {a["href"][1:] for a in page.select(".jump a")} == set(ids)
 
@@ -1370,7 +1380,8 @@ def test_nodeseek_begins_with_the_machines_and_explains_the_lines(server_site):
     page = BeautifulSoup((server_site / "index.html").read_text(encoding="utf-8"), "html.parser")
     part = page.select_one("#nodeseek")
     text = lambda some: [one.get_text() for one in some]
-    assert text(part.select(":scope > h3")) == ["大家在盯的机器", "该选哪条线", "商家消息"] and not part.find("script")
+    assert text(part.select("h3")) == ["大家在盯的机器", "该选哪条线", "商家与网络", "线路与机器"] and not part.find("script")
+    assert text(part.select(".type li")[:2]) == ["DMIT 111 人", "小店 4 人"]
     first, second = part.select("article")[:2]
     assert first.h4.get_text() == "DMIT 洛杉矶 <i> $11.9/月12 人" and first.h4.a["href"].startswith("https://linux.do/") and "一核 <script>。" in first.get_text()
     assert text(first.select(".lines div")) == ["电信163/CN2 GT165 ms丢 48%", "移动CMIN283 ms丢 5%"] and text(first.select(".lines b, .lines .doubt")) == ["48%", "CMIN2"]
@@ -1382,7 +1393,7 @@ def test_nodeseek_begins_with_the_machines_and_explains_the_lines(server_site):
     assert text(telecom.select("summary span")) == ["21 人提到 CN2 GIA", "2 人提到 163"] and "戊" in telecom.select_one(".more").get_text()
     assert "5 台机器" in part.get_text() and "89 人提到家宽" in part.get_text()
     # The plan that has its place among the machines is not told again; what happened at the host is.
-    assert text(part.select("article > h3")) == ["Codex 重置的消息", "微信云备份的消息"]
+    assert types_of(page, "nodeseek")[2:] == [["商家与网络", "Codex 重置的消息"], ["线路与机器", "微信云备份的消息"]]
     assert page.select_one('.jump a[href="#nodeseek"] small').get_text() == "4" and "从 40 条新闻、17 个帖子里选出 6 条" in page.footer.get_text()
 
 
@@ -1397,11 +1408,11 @@ def test_a_plan_is_not_told_twice_when_most_of_its_posts_are_above(category, sho
 def test_machines_and_forum_do_without_each_other(server_site, capsys):
     read = lambda: BeautifulSoup((server_site / "index.html").read_text(encoding="utf-8"), "html.parser").select_one("#nodeseek")
     Path("data/forum/2026-12-29.json").rename("kept")
-    assert board.main() == 0 and [h3.get_text() for h3 in read().select(":scope > h3")] == ["大家在盯的机器", "该选哪条线"]
+    assert board.main() == 0 and [h3.get_text() for h3 in read().select("h3")] == ["大家在盯的机器", "该选哪条线"]
     Path("kept").rename("data/forum/2026-12-29.json")
     Path("data/machines/2026-12-29.json").write_text("{}", encoding="utf-8")
     assert board.main() == 1 and "data/machines/2026-12-29.json: KeyError" in capsys.readouterr().err
-    assert not read().select(":scope > h3") and len(read().select("article > h3")) == 3
+    assert [h3.get_text() for h3 in read().select("h3")] == ["商家与网络", "线路与机器"] and len(read().select("article")) == 3
 
 
 # --- GitHub projects -----------------------------------------------------------------------------
@@ -1669,9 +1680,10 @@ def test_page_says_how_each_project_was_found(monkeypatch, forum_site):
     assert board.main() == 0
     page = BeautifulSoup((forum_site / "index.html").read_text(encoding="utf-8"), "html.parser")
     part = page.select_one("#projects")
-    assert not part.find("script") and part.h3.a["href"] == "https://github.com/a/one" and [h3.get_text() for h3 in part.select("h3")][:2] == ["one：<b>标题</b>", "two：<b>标题</b>"]
+    assert not part.find("script") and part.h4.a["href"] == "https://github.com/a/one"
+    assert types_of(page, "projects") == [["逆向与安全", "one：<b>标题</b>", "two：<b>标题</b>"], ["硬件与新奇玩法", "three：<b>标题</b>"]]
     facts = [[fact.get_text() for fact in line.select("span")] for line in part.select(".facts")]
-    assert [line[0] for line in facts] == ["逆向与安全", "逆向与安全", "硬件与新奇玩法"] and facts[0][1:] == ["y、x、w 等 4 人收藏", "★ 1.2 万", "Rust", "创建于 2026-12-20"] and [line[1] for line in facts[1:]] == ["48 个口味相近的人本周收藏，Linux.do 讨论", "GitHub 热榜"]
+    assert facts[0] == ["y、x、w 等 4 人收藏", "★ 1.2 万", "Rust", "创建于 2026-12-20"] and [line[0] for line in facts[1:]] == ["48 个口味相近的人本周收藏，Linux.do 讨论", "GitHub 热榜"]
     assert "90 个项目" in page.footer.get_text()
 
 
@@ -1704,6 +1716,11 @@ def test_doonsec_gives_an_intro_and_shanghai_time():
     assert (one["account"], one["title"], one["intro"], one["text"]) == ("黑卷", '125 条"长相"&规则', "拆开 AirTag", "")
     same = ("2026-12-29T17:59:00", "2026-12-29T09:59:00+00:00", "Tue, 29 Dec 2026 17:59:00 +0800", "29 Dec 2026 17:59:00 +0800", "Tue, 29 Dec 2026 09:59:00 -0000")
     assert {one["date"], *map(wechat_feeds.when, same)} == {datetime(2026, 12, 29, 9, 59, tzinfo=timezone.utc)}
+
+
+def test_spaces_that_lost_their_backslash_are_removed():
+    assert wechat_feeds.words("还敲xa0rebootxa0毫无作用，QEMU 的xa0CVE-2026-137688xa0漏洞") == "还敲 reboot 毫无作用，QEMU 的 CVE-2026-137688 漏洞"
+    assert wechat_feeds.words("地址 0xa0 和 0xa0ff，xa0b1 不动") == "地址 0xa0 和 0xa0ff，xa0b1 不动"
 
 
 def test_an_account_appears_under_its_present_name():
@@ -1814,7 +1831,7 @@ def test_page_shows_wechat_articles_with_a_summary_or_the_authors_words(wechat_s
     assert board.main() == 0
     page = BeautifulSoup((wechat_site / "index.html").read_text(encoding="utf-8"), "html.parser")
     part = page.select_one("#wechat")
-    assert part.h2.get_text() == "公众号" and not part.find("script") and part.h3.a["href"] == 'https://mp.weixin.qq.com/s/1"x'
+    assert part.h2.get_text() == "公众号" and not part.find("script") and part.h4.a["href"] == 'https://mp.weixin.qq.com/s/1"x'
     assert [one.select_one(".lead").get_text() if one.select_one(".lead") else "" for one in part.select("article")] == [
         "里面有 <script>。", "原文简介：概要是一个漏洞（CWE-416）……", "原文简介：改固件后仍能启动。", ""]
     assert [fact.get_text() for fact in part.select_one(".facts").select("span")] == ["黑卷 <b>", "12月29日 01:05"]
@@ -1833,3 +1850,52 @@ def test_wechat_pages_are_not_opened_for_the_news():
     item = ContentItem(id="rss:a:1", source_type="rss", title="t", url="https://mp.weixin.qq.com/s?mid=1", content="转述", published_at=NOW)
     assert asyncio.run(fulltext.add_full_text([item])) == (0, 0) and item.metadata["teaser_only"]  # WeChat's robots.txt keeps programs out
     assert asyncio.run(fulltext.read_page("https://mp.weixin.qq.com/s/x", None)) is None
+
+
+# --- types ---------------------------------------------------------------------------------------
+
+import kinds as sorter  # noqa: E402
+
+
+class TypeAI:
+    config = AIConfig(provider="openai", model="m", api_key_env="K")
+
+    def __init__(self, **answers):
+        self.answers, self.told = answers, {}
+
+    async def complete(self, system: str, user: str, **_) -> str:
+        section = "wechat" if "`hole`" in system else "news"
+        self.told[section] = user
+        return json.dumps({"types": self.answers.get(section)})
+
+
+def test_news_and_articles_are_sorted_in_the_order_of_the_page(wechat_site):
+    path = next(Path("data/summaries").iterdir())
+    briefing(path.parent, path.name, datetime(2026, 12, 28, 23, 10, tzinfo=timezone.utc), BRIEFING.replace("另一段摘要。", "**「使用方法」** 装上就能用。"))  # a story without a first paragraph
+    some = sorter.entries(board.sources()["2026-12-29"])
+    ai = TypeAI(news={"1": "deal", "2": "ai"}, wechat={"1": "tool", "2": "hole", "3": "nonsense", "9": "ai"})
+    done = asyncio.run(sorter.make(forum.Desk(ai), some))
+    assert [*done["news"].items()] == [("第二条", "AI 动态"), ("第一条 <b>标题</b>", "羊毛")]
+    assert [*done["wechat"].items()] == [("写了一半", "漏洞"), ("拆开看到什么", "工具与工程"), ("写完整了", "其他"), ("只有标题", "其他")]
+    assert "1. 第一条 <b>标题</b>: 摘要" in ai.told["news"] and ai.told["news"].endswith("\n2. 第二条: 装上就能用。") and ai.told["wechat"].endswith("\n3. 写完整了: 改固件后仍能启动。\n4. 只有标题: ")
+
+
+def test_a_section_without_an_answer_is_left_as_it_was(wechat_site):
+    some = sorter.entries(board.sources()["2026-12-29"])
+    done = asyncio.run(sorter.make(forum.Desk(TypeAI(wechat={"1": "reverse", "2": "hole", "3": "reverse", "4": "ai"})), some))
+    Path("data/kinds").mkdir()
+    Path("data/kinds/2026-12-29.json").write_text(json.dumps(done), encoding="utf-8")
+    assert board.main() == 0
+    page = BeautifulSoup((wechat_site / "index.html").read_text(encoding="utf-8"), "html.parser")
+    assert types_of(page, "news") == [["科技新闻", "第一条 标题"], ["论坛精选", "第二条"]]
+    assert types_of(page, "wechat") == [["漏洞", "写了一半"], ["逆向与硬件", "拆开看到什么", "写完整了"], ["AI", "只有标题"]]
+
+    Path("data/kinds/2026-12-29.json").unlink()
+    assert board.main() == 0
+    page = BeautifulSoup((wechat_site / "index.html").read_text(encoding="utf-8"), "html.parser")
+    assert types_of(page, "wechat") == [["", "拆开看到什么", "写了一半", "写完整了", "只有标题"]]
+
+
+def test_type_names_are_not_used_twice_in_a_section():
+    for names in ([name for name, _ in sorter.KINDS["news"].values()], [name for name, _ in sorter.KINDS["wechat"].values()], [name for name, *_ in forum.CATEGORIES.values()], [name for name, *_ in chooser.CATEGORIES.values()]):
+        assert len(names) == len(set(names)) and sorter.OTHER not in names
