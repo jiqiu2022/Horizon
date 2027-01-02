@@ -40,22 +40,38 @@ header p{display:grid;grid-template-columns:repeat(7,1fr);margin:.2rem 0 .6rem}
 header p a{padding:.3rem 0;text-align:center}
 header [aria-current]{background:var(--ink);color:var(--ground)}
 
-/* a section is a grid: the lines above the articles of a row join up */
+/* A section has its types one below the other. The name of a type stays at the side while its articles pass: these are
+   a grid, in which the lines above a row join up and the places after the last one stay empty. */
 main{padding-inline:var(--side)}
-section{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:0 3rem;padding-top:1.6rem;scroll-margin-top:calc(var(--bar) - 4px)}
+section{padding-top:1.6rem;scroll-margin-top:calc(var(--bar) - 4px)}
 section+section{margin-top:2rem;border-top:4px solid var(--land)}
 @media(prefers-color-scheme:dark){section+section{border-color:var(--line)}}
-h2{grid-column:1/-1;margin-bottom:.8rem;font-size:1.75rem;line-height:1.2;font-weight:800}
-section>p{grid-column:1/-1;color:var(--soft)}
+h2{margin-bottom:1rem;font-size:1.75rem;line-height:1.2;font-weight:800}
+section>p{color:var(--soft)}
+.type+.type{margin-top:2.4rem}
+.type>:first-child{border-top:3px solid var(--ink);padding:.8rem 0 .6rem}
+.type>:last-child{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:0 3rem}
+.type>:empty{display:none}
+.type>:empty+*{grid-column:1/-1}
+h3{font-size:1.2rem;line-height:1.4;font-weight:800}
+h3~*{margin-top:.4rem;font-size:.875rem;line-height:1.6;color:var(--soft)}
+h3~ul{display:flex;flex-wrap:wrap;gap:0 1.2rem;padding:0;list-style:none}
+h3~ul b{font-weight:400}
+@media(min-width:75rem){
+.type{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:0 3rem}
+.type>:first-child{position:sticky;top:calc(var(--bar) + 1rem);align-self:start}
+h3~ul{display:block}
+h3~ul li{display:flex;justify-content:space-between}
+}
 article{min-width:0;padding:1rem 0 1.2rem;border-top:1px solid var(--line)}
 /* an open one takes several rows, so that the others go on beside it */
-article:has(details[open] h4){grid-row:span 4}
-article:has(figure):has(details[open] h4){grid-row:span 6}
+article:has(details[open] h5){grid-row:span 4}
+article:has(figure):has(details[open] h5){grid-row:span 6}
 article:has(details[open]>.more>ul:first-child>li:nth-child(4)){grid-row:span 2}
-article>:is(h3,h4){font-size:1.2rem;line-height:1.4;font-weight:700;text-wrap:pretty}
-article>:is(h3,h4) a{color:inherit;text-decoration:none}
-article>:is(h3,h4) a:hover{text-decoration:underline;text-decoration-thickness:2px}
-article>:is(h3,h4) a:visited{color:var(--soft)}
+article>h4{font-size:1.2rem;line-height:1.4;font-weight:700;text-wrap:pretty}
+article>h4 a{color:inherit;text-decoration:none}
+article>h4 a:hover{text-decoration:underline;text-decoration-thickness:2px}
+article>h4 a:visited{color:var(--soft)}
 .lead{margin-top:.35rem;line-height:1.7}
 .lead :is(p,ul,ol)+:is(p,ul,ol){margin-top:.6rem}
 article:has(.more):not(:has(details[open])) .lead{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
@@ -69,26 +85,22 @@ i{font-style:normal;font-weight:700}
 i.backed{color:var(--ink)}
 i.doubt{color:var(--accent)}
 .more{padding-bottom:.4rem}
-.more h4{margin-top:1.1rem;font-size:1rem;font-weight:700}
+.more h5{margin-top:1.1rem;font-size:1rem;font-weight:700}
 .more p+p{margin-top:.6rem}
 .more ul{padding-left:1.2rem;font-size:.9375rem}
 .more>ul:first-child{margin-top:.5rem}
 .more small{color:var(--soft);white-space:nowrap}
-.more h4~p>a:only-child{display:inline-block;margin-top:.8rem}
-/* a part of a section, and what was measured */
-section>h3{grid-column:1/-1;margin:1.8rem 0 .6rem;font-size:1.35rem;line-height:1.3;font-weight:800}
-section>h2+h3{margin-top:0}
-section>h3+p{margin:-.4rem 0 .8rem;font-size:.9375rem}
+.more h5~p>a:only-child{display:inline-block;margin-top:.8rem}
+/* the servers, and what was measured */
 article>h4:has(span){display:flex;justify-content:space-between;gap:1rem}
 article>h4>b{white-space:nowrap;font-weight:600}
 article>h4 small{margin-left:.4em;font-size:.9375rem;font-weight:400;color:var(--soft)}
-.lines{display:flex;flex-wrap:wrap;gap:.1rem 1.6rem;margin-top:.45rem;font-size:.9375rem}
+.lines{display:flex;flex-wrap:wrap;gap:.1rem 1.2rem;margin-top:.45rem;font-size:.875rem}
 .lines div{display:flex;gap:.5em}
 .lines dt,article th{color:var(--soft);font-weight:400}
 article table{width:100%;margin-top:.5rem;border-collapse:collapse;font-size:.9375rem;line-height:1.6}
 article :is(th,td){padding:.2rem 1rem .2rem 0;text-align:left;vertical-align:top}
 article tr:not(:first-child)>th{color:inherit;white-space:nowrap}
-.more h5{margin-top:.9rem;font-size:.9375rem;font-weight:700}
 .ways a{margin-right:1.4rem}
 code{font-size:.9em;background:color-mix(in srgb,var(--line) 55%,transparent);padding:.1em .3em}
 
@@ -119,7 +131,11 @@ header nav{gap:.75rem;font-size:.9375rem}
 .jump small{display:none}
 .jump a:target-current{text-decoration:none;color:var(--link)}
 section{padding-top:1.3rem}
-article>:is(h3,h4){font-size:1.125rem}
+h3{font-size:1.35rem}
+h3~*{font-size:.9375rem}
+h3~:last-child{margin-bottom:.6rem}
+article>h4{font-size:1.125rem}
+article:first-child{padding-top:.2rem;border-top:0}
 article:not(:has(details[open])) figure{width:7.5rem;margin-left:1rem}
 details{clear:right}
 }

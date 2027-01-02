@@ -2,7 +2,7 @@
 import html
 from datetime import datetime
 
-from parts import article, link  # next to this file, like the others
+from parts import article, by_type, link  # next to this file, like the others
 from projects import CATEGORIES
 
 NAMES = 3  # people named per project
@@ -31,12 +31,12 @@ def found(project: dict) -> str:
 
 def project_html(project: dict) -> str:
     name = project["name"].split("/")[1]
-    facts = [CATEGORIES[project["category"]][0], found(project), f"★ {number(project['stars'])}", html.escape(project["language"] or ""), f"创建于 {datetime.fromisoformat(project['created']):%Y-%m-%d}"]
+    facts = [found(project), f"★ {number(project['stars'])}", html.escape(project["language"] or ""), f"创建于 {datetime.fromisoformat(project['created']):%Y-%m-%d}"]
     return article(link(f"https://github.com/{project['name']}", f"{name}：{project['title']}"), f'<div class="lead"><p>{html.escape(project["summary"])}</p></div>', facts)
 
 
 def section(day: dict) -> dict:
-    """By category, and in it as projects.py had them: what most people of a similar taste starred first."""
+    """In each category as projects.py had them: what most people of a similar taste starred first."""
     order = list(CATEGORIES)
     projects = sorted(day["projects"], key=lambda project: order.index(project["category"]))
-    return {"id": "projects", "name": "开源项目", "articles": [project_html(project) for project in projects]}
+    return by_type("projects", "开源项目", [(CATEGORIES[project["category"]][0], project_html(project)) for project in projects])

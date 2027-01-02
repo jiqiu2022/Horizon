@@ -44,7 +44,7 @@ fi
 # The forum overview, the servers NodeSeek is watching, and the choice of open-source projects are made at the same
 # time as the issue, and can fail without harming it.
 extra() {
-    timeout --signal=TERM --kill-after=30s 1200s \
+    timeout --signal=TERM --kill-after=30s "${LIMIT:-1200s}" \
         docker compose run --rm -T -v "$SITE/feeds:/feeds:ro" -v "$SITE/local:/local:ro" -e PYTHONPATH=/app \
         --entrypoint .venv/bin/python horizon "/local/$1.py" </dev/null
 }
@@ -81,6 +81,7 @@ fi
 if [ -f "$SITE/feeds/wechat.json" ]; then  # after the others: it leaves out what the news and the forums tell
     extra wechat 2>&1 || echo "WARNING: no WeChat articles today" >&2
 fi
+LIMIT=180s extra kinds 2>&1 || echo "WARNING: the news and the WeChat articles are not sorted by type today" >&2
 
 # Horizon saves briefings readable only by the container user; let the server user read them too.
 # Then put everything that was made today on the website in data/html; what failed is missing there and says so.

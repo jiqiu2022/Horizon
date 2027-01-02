@@ -88,7 +88,7 @@ def machine_html(machine: dict) -> str:
     ways = [link(report["url"], "测试报告") if report else "", link(f"https://vpsrestock.com/{STOCK[machine['host']]}/", "有没有货") if machine["host"] in STOCK else ""]
     return article(f"<span>{link(posts[0]['url'], machine['host'] + ' ' + machine['name'])}{price}</span><b>{machine['people']} 人</b>",
                    (f'<div class="lead"><p>{html.escape(machine["text"])}</p></div>' if machine["text"] else "") + lines_html(machine), facts,
-                   f"<ul>{listed}</ul>" + (f'<p class="ways">{"".join(ways)}</p>' if any(ways) else ""), f"{len(posts)} 个帖子", level=4)
+                   f"<ul>{listed}</ul>" + (f'<p class="ways">{"".join(ways)}</p>' if any(ways) else ""), f"{len(posts)} 个帖子")
 
 
 def mentioned(words, topics: dict[str, int]) -> list[str]:
@@ -112,17 +112,17 @@ def carrier_html(carrier: str, rows: list[dict], topics: dict[str, int]) -> str:
     tested = "".join(f"<li><b>{html.escape(row['line'])}</b>：" + "、".join(f"{link(test['url'], test['machine'])} {lost(test['loss'])}" for test in sorted(row["tests"], key=lambda test: test["loss"])) + "</li>"
                      for row in rows)
     return article(f"{carrier}宽带", f'<div class="lead"><p>{lead}</p></div>{table}', mentioned(known, topics),
-                   explained(known) + (f"<h5>测过的机器</h5><ul>{tested}</ul>" if tested else ""), "怎么分辨，测了哪些机器", level=4)
+                   explained(known) + (f"<h5>测过的机器</h5><ul>{tested}</ul>" if tested else ""), "怎么分辨，测了哪些机器")
 
 
 def groups(data: dict) -> list[tuple[str, str, list[str]]]:
     """Two parts of the section: the machines, and the lines."""
-    hosts = "、".join(f"{html.escape(host)} {count} 人" for host, count in data["hosts"].items())
+    hosts = "".join(f"<li>{html.escape(host)} <b>{count} 人</b></li>" for host, count in data["hosts"].items())
     reports = len({test["url"] for rows in data["lines"].values() for row in rows for test in row["tests"]})
     return [
-        ("大家在盯的机器", f"按一天里有多少人发帖在聊、在测、想收来排，卖家不算。商家合计：{hosts}。", [machine_html(machine) for machine in data["machines"]]),
-        ("该选哪条线", f"丢包来自最近 7 天网友用 {link(TOOL, 'TcpQuality')} 测的 {reports} 台机器，有晚上的结果就只看晚上。", [
+        ("大家在盯的机器", f"<p>按一天里有多少人发帖在聊、在测、想收来排，卖家不算。每家商家合计：</p><ul>{hosts}</ul>", [machine_html(machine) for machine in data["machines"]]),
+        ("该选哪条线", f"<p>丢包来自最近 7 天网友用 {link(TOOL, 'TcpQuality')} 测的 {reports} 台机器，有晚上的结果就只看晚上。</p>", [
             *(carrier_html(carrier, data["lines"][carrier], data["topics"]) for carrier in CARRIERS),
-            article("IP 选哪种", '<div class="lead"><p>线路决定快慢，IP 决定网站怎么看你，要分开挑。</p></div>', mentioned(ADDRESSES, data["topics"]), explained(ADDRESSES), "分别是什么", level=4),
-            article("看懂商家的说法", '<div class="lead"><p>只写“优化”或“BGP”的，不代表走精品网。</p></div>', mentioned(("三网优化", "软银", "专线"), data["topics"]), WORDS, "分别是什么", level=4),
-            article("买到手先测一遍", '<div class="lead"><p>看回程，不看去程。晚上测，白天的不算数。</p></div>', [], TESTING, "怎么测，怎么看结果", level=4)])]
+            article("IP 选哪种", '<div class="lead"><p>线路决定快慢，IP 决定网站怎么看你，要分开挑。</p></div>', mentioned(ADDRESSES, data["topics"]), explained(ADDRESSES), "分别是什么"),
+            article("看懂商家的说法", '<div class="lead"><p>只写“优化”或“BGP”的，不代表走精品网。</p></div>', mentioned(("三网优化", "软银", "专线"), data["topics"]), WORDS, "分别是什么"),
+            article("买到手先测一遍", '<div class="lead"><p>看回程，不看去程。晚上测，白天的不算数。</p></div>', [], TESTING, "怎么测，怎么看结果")])]

@@ -13,7 +13,7 @@
 | 开源项目：和你口味相近的人这周在 GitHub 上收藏了什么 | `similar_taste.py`、`collect_github.py`、`local/projects.py` |
 | 公众号：从两百多个微信公众号里挑当天的好文章 | `collect_wechat.py`、`wechat.txt`、`local/wechat.py` |
 | 论坛帖子的评分和写作规则 | [`profiles/cn-forum/`](../profiles/cn-forum/) |
-| 网页：一天的内容在同一页上往下看，见[网页](#网页) | `local/board.py`、`board.css`、`parts.py`、`*_section.py` |
+| 网页：一天的内容在同一页上往下看，不同类型分开排，见[网页](#网页) | `local/board.py`、`board.css`、`parts.py`、`*_section.py`、`kinds.py` |
 | 只读的网页容器 | `web/` |
 | 支持 OpenCode Go | `local/horizon_go.py` |
 | 先读原文再写摘要，转载帖链接到原始出处 | `local/fulltext.py` |
@@ -94,11 +94,18 @@ news.example.com {
 
 一天的内容在同一个页面上，从上往下依次是新闻、Linux.do、NodeSeek、开源项目和公众号。内容铺满屏幕宽度，宽屏每行三条，笔记本两条，手机一条。
 
-- **先看大意**：新闻先显示标题、三行摘要和小图，按评分从高到低排。点「展开全文」看其余内容、大图和参考链接，旁边的条目不会挪走。
+- **按类型分开**：每一栏里不同类型各占一块，比如 AI 动态、AI 羊毛、安全。类型名在左边，往下滚时一直跟着；每类另起一行，排不满的位置空着。手机上类型名在条目上面。
+- **先看大意**：新闻先显示标题、三行摘要和小图，同一类里评分高的在前。点「展开全文」看其余内容、大图和参考链接，旁边的条目不会挪走。
 - **论坛**：标题链接到最有用的那个帖子，说同一件事的其他帖子收在「另外 N 个相关帖子」里。
-- **NodeSeek**：先是大家在盯的机器，带三网实测；再是每家宽带该选哪条线；最后是商家消息。
+- **NodeSeek**：先是大家在盯的机器，带三网实测；再是每家宽带该选哪条线；最后是商家消息和其他。
 - **跳转**：顶部有五个栏目的链接，滚动时一直都在。
 - **往期**：右上角可以看前一天、后一天，或在「往期」里选日期。
+
+论坛和开源项目的类型在挑选时就定了。新闻和公众号由 `local/kinds.py` 在最后问一次 AI，一天约 6000 token，有哪些类型在它开头的 `KINDS` 里改。这一步失败时，新闻按日报原来的几部分显示，公众号不分。想把某一天重新分一次，先运行下面的命令，再重新生成网页：
+
+```bash
+docker compose run --rm -T -v "$PWD/daily-site/local:/local:ro" -e PYTHONPATH=/app --entrypoint .venv/bin/python horizon /local/kinds.py 2026-12-31
+```
 
 页面不用脚本，不记录看过什么。
 
@@ -257,6 +264,7 @@ docker compose run --rm -T -v "$PWD/daily-site/local:/local:ro" --entrypoint .ve
 - 机器和线路的日志以 `Machines:` 开头。`Lines: no report from` 是打不开的测试报告，偶尔几份没有关系。
 - 开源项目的日志同样在里面，以 `Projects:` 开头。收集候选的日志是 `daily-site/logs/github.log`，每小时一行，写着候选数、找到多少口味相近的人、上次查到数据的时间。`WARNING: GitHub taste` 表示 ClickHouse 没有回答，连续两天这样就会改用圈子。
 - 公众号的日志以 `WeChat:` 开头，会写明有几个来源读不了。
+- 给新闻和公众号分类型的日志以 `Types:` 开头。
 - NodeSeek 收集日志：`daily-site/logs/nodeseek.log`，没有内容就是正常。`GAP` 表示那 5 分钟里新帖超过 20 个，漏掉了一部分。
 - 某一项生成失败时，页面上那一部分会写明没有生成，其他部分照常更新。全部失败时，网站停在上一天。
 

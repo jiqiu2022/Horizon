@@ -2,7 +2,7 @@
 import html
 from datetime import datetime
 
-from parts import SHANGHAI, article, link  # next to this file
+from parts import SHANGHAI, article, by_type, link, sort_by  # next to this file
 
 
 def article_html(one: dict) -> str:
@@ -16,5 +16,6 @@ def article_html(one: dict) -> str:
                    [html.escape(one["account"]), f"<time>{at.month}月{at.day}日 {at:%H:%M}</time>"])
 
 
-def section(day: dict) -> dict:
-    return {"id": "wechat", "name": "公众号", "articles": [article_html(one) for one in day["articles"]]}
+def section(day: dict, kinds: dict[str, str]) -> dict:
+    some = sort_by(kinds, day["articles"]) if kinds else [("", one) for one in day["articles"]]
+    return by_type("wechat", "公众号", [(kind, article_html(one)) for kind, one in some])

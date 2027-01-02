@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import markdown
 from bs4 import BeautifulSoup
 
-from parts import SHANGHAI, article  # next to this file
+from parts import SHANGHAI, article, by_type, sort_by  # next to this file
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 SOURCES = {"hackernews": "Hacker News", "telegram": "Telegram", "github": "GitHub", "reddit": "Reddit",
@@ -152,14 +152,14 @@ def story_html(story: dict, made: datetime, lang: str, out: Path) -> str:
         if m["talk"]:
             talk = f'<p><a href="{html.escape(html.unescape(m["talk"]))}" rel="noopener noreferrer">{t["talk"]}</a></p>'
     facts.append(t["score"].format(story["score"].removesuffix(".0")))
-    more = "".join(f"<h4>{name}</h4>{body}" for name, body in blocks) + talk
+    more = "".join(f"<h5>{name}</h5>{body}" for name, body in blocks) + talk
     refs = []
     for li in BeautifulSoup(story["refs"], "html.parser").find_all("li"):
         a = li.find("a", href=re.compile(r"^https?://"))
         label = html.escape(li.get_text())
         refs.append(f'<li><a href="{html.escape(a["href"])}" rel="noopener noreferrer">{label}</a></li>' if a else f"<li>{label}</li>")
     if refs:
-        more += f'<h4>{t["refs"]}</h4><ul>{"".join(refs)}</ul>'
+        more += f'<h5>{t["refs"]}</h5><ul>{"".join(refs)}</ul>'
     return article(title, picture_html(story, out, lang) + f'<div class="lead">{lead}</div>', facts, more, t["unfold"])
 
 
@@ -172,8 +172,8 @@ def made_at(source: Path) -> datetime:
     return datetime.fromtimestamp(source.stat().st_mtime, SHANGHAI)
 
 
-def section(source: Path, out: Path) -> tuple[dict, int]:
-    """The section, and how many items the stories were chosen from."""
+def section(source: Path, out: Path, kinds: dict[str, str]) -> tuple[dict, int]:
+    """The section, and how many items the stories were chosen from. In each type the highest score comes first."""
     text, lang, made = source.read_text(encoding="utf-8"), language(source), made_at(source)
     groups = parse(text)
     count = sum(len(g["stories"]) for g in groups)
@@ -182,4 +182,5 @@ def section(source: Path, out: Path) -> tuple[dict, int]:
         raise ValueError(f"{source}: found {count} stories, expected {expected}; the briefing format may have changed")
     numbers = [int(n) for n in re.findall(r"\d+", next((x for x in text.split("\n") if x.startswith("> ")), ""))]
     stories = sorted((story for g in groups for story in g["stories"]), key=lambda story: -float(story["score"].replace("?", "0")))
-    return {"id": "news", "name": TEXT[lang]["name"], "articles": [story_html(story, made, lang, out) for story in stories]}, max(numbers, default=count)
+    kinds = kinds or {story["title"]: html.escape(group["name"]) for group in groups for story in group["stories"]}
+    return by_type("news", TEXT[lang]["name"], [(kind, story_html(story, made, lang, out)) for kind, story in sort_by(kinds, stories)]), max(numbers, default=count)
